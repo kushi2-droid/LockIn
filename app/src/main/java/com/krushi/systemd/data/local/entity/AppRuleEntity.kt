@@ -1,0 +1,87 @@
+package com.krushi.systemd.data.local.entity
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import com.krushi.systemd.data.model.RuleMode
+
+@Entity(tableName = "app_rules")
+data class AppRuleEntity(
+    @PrimaryKey val packageName: String,
+    val appName: String,
+    val blacklisted: Boolean = false,
+    val whitelisted: Boolean = false,
+    val updatedAtEpochMs: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "app_settings")
+data class AppSettingsEntity(
+    @PrimaryKey val id: Int = SINGLETON_ID,
+    val ruleMode: RuleMode = RuleMode.BLACKLIST,
+    val dailyLimitMinutes: Int = 0,
+    val demoMode: Boolean = false,
+    val studentName: String = "",
+    val parentPhone: String = "",
+    val parentAlertsEnabled: Boolean = false,
+    val parentSmsSubscriptionId: Int = -1
+) {
+    companion object {
+        const val SINGLETON_ID = 1
+    }
+}
+
+@Entity(tableName = "timer_state")
+data class TimerStateEntity(
+    @PrimaryKey val id: Int = SINGLETON_ID,
+    val isSessionActive: Boolean = false,
+    val presetMinutes: Int = 25,
+    val sessionStartEpochMs: Long = 0L,
+    val sessionEndEpochMs: Long = 0L,
+    val sessionEndElapsedRealtimeMs: Long = 0L,
+    val focusedAccumulatedMs: Long = 0L,
+    val breakEndEpochMs: Long = 0L,
+    val breakEndElapsedRealtimeMs: Long = 0L,
+    val breaksRemaining: Int = 0,
+    val breakLengthMinutes: Int = 0,
+    val allowedStudyAppPackage: String? = null,
+    val emergencyExitUntilEpochMs: Long = 0L,
+    val emergencyExitUntilElapsedMs: Long = 0L,
+    val emergencyCooldownUntilEpochMs: Long = 0L,
+    val emergencyCooldownUntilElapsedMs: Long = 0L,
+    val lastSmsEpochMs: Long = 0L
+) {
+    companion object {
+        const val SINGLETON_ID = 1
+    }
+}
+
+@Entity(tableName = "daily_usage")
+data class DailyUsageEntity(
+    @PrimaryKey val date: String,
+    val usedBlockedMs: Long = 0L,
+    val overtimeMs: Long = 0L,
+    val unlockedAnyway: Boolean = false,
+    val smsSent: Boolean = false
+)
+
+@Entity(tableName = "proof_records")
+data class ProofRecordEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val taskId: Long? = null,
+    val taskTitle: String,
+    val sha256: String,
+    val perceptualHash: Long? = null,
+    val sourceType: String,
+    val verifiedAtEpochMs: Long
+)
+
+@Entity(tableName = "focus_session_logs")
+data class FocusSessionLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val date: String,
+    val startedAtEpochMs: Long,
+    val endedAtEpochMs: Long,
+    val focusedDurationMs: Long,
+    val completed: Boolean,
+    val endedByProof: Boolean,
+    val endedByEmergencyExit: Boolean
+)

@@ -1,6 +1,7 @@
 package com.krushi.systemd.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,11 +21,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,7 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -176,9 +183,15 @@ fun MatteStatusTag(
 fun MatteSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val pillShape = RoundedCornerShape(LockInDimens.PillRadius)
+    val trackColor = when {
+        !enabled -> LockInColors.Line
+        checked -> LockInColors.Orange
+        else -> LockInColors.Line
+    }
     Box(
         modifier = modifier
             .defaultMinSize(
@@ -186,6 +199,7 @@ fun MatteSwitch(
                 minHeight = LockInDimens.MinTouchTarget
             )
             .clickable(
+                enabled = enabled,
                 role = Role.Switch,
                 onClick = { onCheckedChange(!checked) }
             ),
@@ -196,7 +210,7 @@ fun MatteSwitch(
                 .width(52.dp)
                 .height(30.dp)
                 .clip(pillShape)
-                .background(if (checked) LockInColors.Orange else LockInColors.Line)
+                .background(trackColor)
                 .padding(3.dp),
             horizontalArrangement = if (checked) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
@@ -205,10 +219,151 @@ fun MatteSwitch(
                 modifier = Modifier
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(LockInColors.Card)
+                    .background(if (enabled) LockInColors.Card else LockInColors.Matte)
             )
         }
     }
+}
+
+@Composable
+fun <T> MatteSegmentedToggle(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(LockInColors.Card)
+            .border(LockInDimens.HairlineBorder, LockInColors.Line, MaterialTheme.shapes.small)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEach { (value, label) ->
+            val isSelected = value == selected
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = LockInDimens.MinTouchTarget)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(if (isSelected) LockInColors.Charcoal else LockInColors.Card)
+                    .clickable(enabled = enabled) { onSelect(value) }
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .size(LockInDimens.StatusDotSize)
+                            .clip(CircleShape)
+                            .background(LockInColors.Orange)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(
+                    text = label,
+                    color = if (isSelected) LockInColors.Card else LockInColors.Muted,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun MatteCheckBox(
+    checked: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val boxShape = RoundedCornerShape(6.dp)
+    Box(
+        modifier = modifier
+            .defaultMinSize(
+                minWidth = LockInDimens.MinTouchTarget,
+                minHeight = LockInDimens.MinTouchTarget
+            )
+            .clickable(role = Role.Checkbox, onClick = onToggle),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(boxShape)
+                .background(if (checked) LockInColors.Orange else LockInColors.Card)
+                .border(
+                    width = LockInDimens.HairlineBorder,
+                    color = if (checked) LockInColors.Orange else LockInColors.Muted,
+                    shape = boxShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (checked) {
+                Canvas(modifier = Modifier.size(14.dp)) {
+                    val stroke = 2.5.dp.toPx()
+                    drawLine(
+                        color = LockInColors.Card,
+                        start = Offset(size.width * 0.16f, size.height * 0.54f),
+                        end = Offset(size.width * 0.42f, size.height * 0.80f),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = LockInColors.Card,
+                        start = Offset(size.width * 0.42f, size.height * 0.80f),
+                        end = Offset(size.width * 0.86f, size.height * 0.22f),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MatteTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    trailingAction: (@Composable () -> Unit)? = null
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = LockInColors.Ink),
+        placeholder = {
+            Text(
+                text = placeholder,
+                color = LockInColors.Muted,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        trailingIcon = trailingAction,
+        shape = MaterialTheme.shapes.small,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = LockInColors.Card,
+            unfocusedContainerColor = LockInColors.Card,
+            focusedBorderColor = LockInColors.Ink,
+            unfocusedBorderColor = LockInColors.Line,
+            cursorColor = LockInColors.Orange
+        ),
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        modifier = modifier.fillMaxWidth()
+    )
 }
 
 @Composable

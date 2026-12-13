@@ -13,18 +13,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.krushi.systemd.config.SystemDConfig
+import com.krushi.systemd.data.local.entity.AppSettingsEntity
 import com.krushi.systemd.permissions.PermissionChecker
+import com.krushi.systemd.ui.screens.LockInHomeScreen
 import com.krushi.systemd.ui.screens.PermissionChecklistScreen
-import com.krushi.systemd.ui.screens.StageOneShellScreen
+import com.krushi.systemd.ui.state.RulesViewModel
+import com.krushi.systemd.ui.state.TasksViewModel
 import com.krushi.systemd.ui.theme.LockInColors
 import com.krushi.systemd.ui.theme.LockInTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,33 +39,51 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             LockInTheme {
-                LockInStageOneRoot()
+                LockInRoot()
             }
         }
     }
 }
 
 @Composable
-private fun LockInStageOneRoot() {
+private fun LockInRoot() {
     val context = LocalContext.current
+    val app = context.applicationContext as LockInApplication
+    val scope = rememberCoroutineScope()
+
+    val tasksViewModel: TasksViewModel = viewModel(
+        factory = TasksViewModel.Factory(app.repository)
+    )
+    val rulesViewModel: RulesViewModel = viewModel(
+        factory = RulesViewModel.Factory(app.repository, app.installedAppsProvider)
+    )
+
+    val settings by app.repository.observeSettings().collectAsStateWithLifecycle(
+        initialValue = AppSettingsEntity()
+    )
+    val tasksState by tasksViewModel.uiState.collectAsStateWithLifecycle()
+    val rulesState by rulesViewModel.uiState.collectAsStateWithLifecycle()
+
     var permissionState by remember {
         mutableStateOf(PermissionChecker.inspect(context))
     }
     var showChecklist by rememberSaveable {
         mutableStateOf(!permissionState.canContinue)
     }
-    var demoMode by rememberSaveable { mutableStateOf(false) }
     var versionTapCount by rememberSaveable { mutableIntStateOf(0) }
 
     val refreshPermissions = {
         permissionState = PermissionChecker.inspect(context)
     }
 
-    val onVersionTap = {
+    val onVersionTap: () -> Unit = {
         val nextCount = versionTapCount + 1
         if (nextCount >= SystemDConfig.DEMO_TAP_COUNT) {
-            demoMode = !demoMode
+            val nextDemo = !settings.demoMode
             versionTapCount = 0
+            scope.launch {
+                app.repository.setDemoMode(nextDemo)
+            }
         } else {
             versionTapCount = nextCount
         }
@@ -66,6 +91,8 @@ private fun LockInStageOneRoot() {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         refreshPermissions()
+        tasksViewModel.refreshDate()
+        rulesViewModel.refreshInstalledApps()
     }
 
     BackHandler(enabled = showChecklist && permissionState.canContinue) {
@@ -81,7 +108,7 @@ private fun LockInStageOneRoot() {
             PermissionChecklistScreen(
                 state = permissionState,
                 versionName = BuildConfig.VERSION_NAME,
-                isDemoMode = demoMode,
+                isDemoMode = settings.demoMode,
                 onVersionTap = onVersionTap,
                 onRefreshPermissions = refreshPermissions,
                 onContinue = {
@@ -92,15 +119,31 @@ private fun LockInStageOneRoot() {
                 }
             )
         } else {
-            StageOneShellScreen(
+            LockInHomeScreen(
                 permissionState = permissionState,
+                tasksState = tasksState,
+                rulesState = rulesState,
                 versionName = BuildConfig.VERSION_NAME,
-                isDemoMode = demoMode,
+                isDemoMode = settings.demoMode,
                 onVersionTap = onVersionTap,
                 onOpenPermissions = {
                     refreshPermissions()
                     showChecklist = true
-                }
+                },
+                onSelectTaskTab = tasksViewModel::selectTab,
+                onTaskDraftChange = tasksViewModel::onDraftTitleChange,
+                onAddTask = tasksViewModel::addTask,
+                onToggleTaskDone = tasksViewModel::toggleTaskDone,
+                onToggleTaskSession = tasksViewModel::toggleTaskForSession,
+                onStartTaskEdit = tasksViewModel::startEditing,
+                onTaskEditDraftChange = tasksViewModel::onEditDraftChange,
+                onSaveTaskEdit = tasksViewModel::saveEdit,
+                onCancelTaskEdit = tasksViewModel::cancelEditing,
+                onDeleteTask = tasksViewModel::deleteTask,
+                onSelectRuleMode = rulesViewModel::setRuleMode,
+                onSetDailyLimitMinutes = rulesViewModel::setDailyLimitMinutes,
+                onToggleAppBlocked = rulesViewModel::setAppBlocked,
+                onRulesSearchChange = rulesViewModel::onSearchQueryChange
             )
         }
     }

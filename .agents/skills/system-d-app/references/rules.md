@@ -29,6 +29,7 @@
 4. At 8 minutes: red warning screen and red pill, with a countdown.
 5. At 10 minutes: send one parent SMS, only if alerts are on. At most one per 24 hours.
 6. Unlock anyway is not offered during a focus session.
+7. Once today's limit is used up, changes that loosen the rules (such as raising the daily limit, unblocking an app, or switching to a less restrictive mode) apply starting tomorrow instead of today.
 
 ## Emergency exit
 - Hold for 10 seconds on any lock screen.
@@ -37,7 +38,7 @@
 - A focus session used this way is logged as incomplete.
 
 ## Always allowed
-Phone dialer, emergency calls, launcher, keyboard, camera and file picker during proof upload, and this app.
+Phone dialer, emergency calls, Android Settings, default SMS app, launcher, keyboard, camera and file picker during proof upload, and this app.
 
 ## Proof of study
 - **25-minute session:** no early finish. The button reads **Add proof**, saves to the proof vault and unlocks nothing.
