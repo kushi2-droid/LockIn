@@ -2,7 +2,7 @@
 
 LockIn is an offline Android screen-time reduction app built for students as a **DTI (Design Thinking and Innovation)** college project. It adds deliberate friction around distracting apps using focus timers, daily usage limits, proof-of-study checks, and a waking-years usage metric—without accounts, servers, or internet access.
 
-> **Status note:** Repository setup and early Stage 1 scaffolding are in progress. No feature below is marked **Done** until it has been verified directly on the target Android test phone.
+> **Status note:** Stage 1 (Matte Hardware theme & setup permission checklist) has been tested on the target vivo Android phone. Features marked **Planned** are in upcoming stages.
 
 ---
 
@@ -10,7 +10,7 @@ LockIn is an offline Android screen-time reduction app built for students as a *
 
 | Feature | Status | Summary |
 |---|---|---|
-| Setup & permission checklist | Planned | Usage Access and Display Over Other Apps required; Notifications and battery exemption optional; vivo background setup note |
+| Setup & permission checklist | Done | Usage Access and Display Over Other Apps required; Notifications and battery exemption optional; vivo background setup note |
 | To-do list & app rules | Planned | Today/Session task lists and per-app blacklist/whitelist stored locally in Room |
 | Focus sessions & breaks | Planned | 25 / 45 / 60 / 90 min presets, up to 20% break time, one optional allowed study app, persistent across reboot |
 | Floating timer pill | Planned | Movable overlay pill below the status bar while LockIn is in the background |
