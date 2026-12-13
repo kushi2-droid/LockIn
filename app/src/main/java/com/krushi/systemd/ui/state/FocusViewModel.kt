@@ -132,7 +132,7 @@ class FocusViewModel(
         val running = eval is FocusEvaluation.Running
         FocusUiState(
             isSetupOpen = setupOpen && !running,
-            demoMode = settings.demoMode,
+            demoMode = SystemDConfig.effectiveDemoMode(settings.demoMode),
             evaluation = eval,
             setupDraft = draft,
             todayTasks = todayTasks,

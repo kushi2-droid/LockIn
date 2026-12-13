@@ -3,7 +3,6 @@ package com.krushi.systemd.data.model
 import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.data.local.entity.AppRuleEntity
 import com.krushi.systemd.data.local.entity.AppSettingsEntity
-import com.krushi.systemd.data.local.entity.DailyUsageEntity
 import com.krushi.systemd.data.local.entity.TimerStateEntity
 import com.krushi.systemd.timer.EmergencyExitStatus
 import com.krushi.systemd.timer.FocusEvaluation
@@ -99,13 +98,24 @@ class DailyLimitLogicTest {
             ruleForPackage = rule,
             focusEval = pausedEval,
             emergencyStatus = noEmergency,
-            dailyLimitMinutes = 30,
-            demoMode = false,
-            dailyUsage = DailyUsageEntity("2026-12-13")
+            settings = AppSettingsEntity(dailyLimitMinutes = 30),
+            effectiveDemoMode = false,
+            usedBlockedMs = 0L,
+            overtimeMs = 0L,
+            unlockedAnyway = false,
+            smsSentInCycle = false,
+            lastSmsEpochMs = 0L,
+            nowEpochMs = 1_120_000L
         )
         assertTrue(decisionWhilePaused is MonitorDecision.ShowFocusLock)
 
         // Demo daily limit triggers at 20s and respects unlockedAnyway
+        val settingsDemo = AppSettingsEntity(
+            dailyLimitMinutes = 30,
+            demoMode = true,
+            parentAlertsEnabled = true,
+            demoPhone = "+919999900001"
+        )
         val demoAtLimit = DailyLimitLogic.decideMonitorAction(
             foregroundPackage = blockedPkg,
             foregroundHasLauncherIcon = true,
@@ -114,13 +124,18 @@ class DailyLimitLogicTest {
             ruleForPackage = rule,
             focusEval = FocusEvaluation.Idle,
             emergencyStatus = noEmergency,
-            dailyLimitMinutes = 30,
-            demoMode = true,
-            dailyUsage = DailyUsageEntity("2026-12-13", usedBlockedMs = SystemDConfig.DEMO_DAILY_LIMIT_MS)
+            settings = settingsDemo,
+            effectiveDemoMode = true,
+            usedBlockedMs = SystemDConfig.DEMO_DAILY_LIMIT_MS,
+            overtimeMs = 0L,
+            unlockedAnyway = false,
+            smsSentInCycle = false,
+            lastSmsEpochMs = 0L,
+            nowEpochMs = 1_120_000L
         )
         assertTrue(demoAtLimit is MonitorDecision.ShowLimitReached)
 
-        val demoUnlockedAnyway = DailyLimitLogic.decideMonitorAction(
+        val demoOvertimeCounting = DailyLimitLogic.decideMonitorAction(
             foregroundPackage = blockedPkg,
             foregroundHasLauncherIcon = true,
             alwaysAllowedPackages = emptySet(),
@@ -128,10 +143,40 @@ class DailyLimitLogicTest {
             ruleForPackage = rule,
             focusEval = FocusEvaluation.Idle,
             emergencyStatus = noEmergency,
-            dailyLimitMinutes = 30,
-            demoMode = true,
-            dailyUsage = DailyUsageEntity("2026-12-13", usedBlockedMs = SystemDConfig.DEMO_DAILY_LIMIT_MS, unlockedAnyway = true)
+            settings = settingsDemo,
+            effectiveDemoMode = true,
+            usedBlockedMs = SystemDConfig.DEMO_DAILY_LIMIT_MS,
+            overtimeMs = 10_000L,
+            unlockedAnyway = true,
+            smsSentInCycle = false,
+            lastSmsEpochMs = 0L,
+            nowEpochMs = 1_120_000L
         )
-        assertTrue(demoUnlockedAnyway is MonitorDecision.AllowOvertimeUnlocked)
+        assertTrue(demoOvertimeCounting is MonitorDecision.AllowOvertimeUnlocked)
+        val overtimeDecision = demoOvertimeCounting as MonitorDecision.AllowOvertimeUnlocked
+        assertTrue(overtimeDecision.warningState.isOvertimeWarningActive)
+        assertTrue(overtimeDecision.warningState.showSmsCountdown)
+
+        val demoAtSmsThreshold = DailyLimitLogic.decideMonitorAction(
+            foregroundPackage = blockedPkg,
+            foregroundHasLauncherIcon = true,
+            alwaysAllowedPackages = emptySet(),
+            ruleMode = RuleMode.BLACKLIST,
+            ruleForPackage = rule,
+            focusEval = FocusEvaluation.Idle,
+            emergencyStatus = noEmergency,
+            settings = settingsDemo,
+            effectiveDemoMode = true,
+            usedBlockedMs = SystemDConfig.DEMO_DAILY_LIMIT_MS,
+            overtimeMs = SystemDConfig.DEMO_PARENT_SMS_TRIGGER_MS,
+            unlockedAnyway = true,
+            smsSentInCycle = false,
+            lastSmsEpochMs = 0L,
+            nowEpochMs = 1_120_000L
+        )
+        assertTrue(demoAtSmsThreshold is MonitorDecision.ShowLimitReached)
+        val overtimeLocked = demoAtSmsThreshold as MonitorDecision.ShowLimitReached
+        assertFalse(overtimeLocked.allowUnlockAnyway)
+        assertTrue(overtimeLocked.shouldAttemptSms)
     }
 }

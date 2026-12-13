@@ -42,27 +42,46 @@ sealed interface MonitorDecision {
         val packageName: String,
         val limitMs: Long,
         val usedMs: Long,
+        val overtimeMs: Long = 0L,
+        val allowUnlockAnyway: Boolean = true,
+        val shouldAttemptSms: Boolean = false,
         val emergencyStatus: EmergencyExitStatus
     ) : MonitorDecision
 
-    data class AllowOvertimeUnlocked(val packageName: String) : MonitorDecision
+    data class AllowOvertimeUnlocked(
+        val packageName: String,
+        val limitMs: Long,
+        val usedMs: Long,
+        val overtimeMs: Long,
+        val warningState: OvertimeWarningState
+    ) : MonitorDecision
 }
 
 /**
- * Pure Stage 4 rules evaluator: daily limits, "tomorrow" deferral on loosening changes,
- * date rollover promotion, and foreground lock overlay precedence.
+ * Pure Stage 4 & Stage 5 rules evaluator: daily limits, overtime warnings,
+ * "tomorrow" deferral on loosening changes, date rollover promotion, and foreground lock precedence.
  */
 object DailyLimitLogic {
 
     fun isLimitExhausted(
-        dailyUsage: DailyUsageEntity?,
+        usedBlockedMs: Long,
         dailyLimitMinutes: Int,
         demoMode: Boolean
     ): Boolean {
         val limitMs = SystemDConfig.dailyLimitThresholdMs(dailyLimitMinutes, demoMode)
         if (limitMs <= 0L) return false
-        return (dailyUsage?.usedBlockedMs ?: 0L) >= limitMs
+        return usedBlockedMs >= limitMs
     }
+
+    fun isLimitExhausted(
+        dailyUsage: DailyUsageEntity?,
+        dailyLimitMinutes: Int,
+        demoMode: Boolean
+    ): Boolean = isLimitExhausted(
+        usedBlockedMs = dailyUsage?.usedBlockedMs ?: 0L,
+        dailyLimitMinutes = dailyLimitMinutes,
+        demoMode = demoMode
+    )
 
     fun classifyDailyLimitChange(
         currentLimitMinutes: Int,
@@ -179,9 +198,14 @@ object DailyLimitLogic {
         ruleForPackage: AppRuleEntity?,
         focusEval: FocusEvaluation,
         emergencyStatus: EmergencyExitStatus,
-        dailyLimitMinutes: Int,
-        demoMode: Boolean,
-        dailyUsage: DailyUsageEntity?
+        settings: AppSettingsEntity,
+        effectiveDemoMode: Boolean,
+        usedBlockedMs: Long,
+        overtimeMs: Long,
+        unlockedAnyway: Boolean,
+        smsSentInCycle: Boolean,
+        lastSmsEpochMs: Long,
+        nowEpochMs: Long
     ): MonitorDecision {
         val pkg = foregroundPackage ?: return MonitorDecision.AllowUnmonitored
         val isBlocked = RuleEngine.isAppBlocked(
@@ -216,25 +240,62 @@ object DailyLimitLogic {
             // During a Focus Break: lift Focus Lock, unless today's Daily Limit is already used up.
         }
 
-        val limitMs = SystemDConfig.dailyLimitThresholdMs(dailyLimitMinutes, demoMode)
+        val limitMs = SystemDConfig.dailyLimitThresholdMs(settings.dailyLimitMinutes, effectiveDemoMode)
         if (limitMs <= 0L) {
             return MonitorDecision.AllowUnmonitored
         }
 
-        val usedMs = dailyUsage?.usedBlockedMs ?: 0L
-        if (usedMs < limitMs) {
-            return MonitorDecision.AllowCountingDailyUsage(limitMs = limitMs, usedMs = usedMs)
+        if (usedBlockedMs < limitMs) {
+            return MonitorDecision.AllowCountingDailyUsage(limitMs = limitMs, usedMs = usedBlockedMs)
         }
 
-        return if (dailyUsage?.unlockedAnyway == true) {
-            MonitorDecision.AllowOvertimeUnlocked(packageName = pkg)
-        } else {
-            MonitorDecision.ShowLimitReached(
+        if (!unlockedAnyway) {
+            return MonitorDecision.ShowLimitReached(
                 packageName = pkg,
                 limitMs = limitMs,
-                usedMs = usedMs,
+                usedMs = usedBlockedMs,
+                overtimeMs = overtimeMs,
+                allowUnlockAnyway = true,
+                shouldAttemptSms = false,
                 emergencyStatus = emergencyStatus
             )
         }
+
+        val smsAt = SystemDConfig.parentSmsThresholdMs(effectiveDemoMode)
+        val shouldAttemptSms = OvertimeLogic.canDispatchSms(
+            settings = settings,
+            effectiveDemoMode = effectiveDemoMode,
+            overtimeMs = overtimeMs,
+            smsSentInCycle = smsSentInCycle,
+            lastSmsEpochMs = lastSmsEpochMs,
+            nowEpochMs = nowEpochMs
+        )
+        if (overtimeMs >= smsAt) {
+            return MonitorDecision.ShowLimitReached(
+                packageName = pkg,
+                limitMs = limitMs,
+                usedMs = usedBlockedMs,
+                overtimeMs = overtimeMs,
+                allowUnlockAnyway = false,
+                shouldAttemptSms = shouldAttemptSms,
+                emergencyStatus = emergencyStatus
+            )
+        }
+
+        val warningState = OvertimeLogic.evaluateWarningState(
+            overtimeMs = overtimeMs,
+            alertsEnabled = settings.parentAlertsEnabled,
+            smsSentInCycle = smsSentInCycle,
+            lastSmsEpochMs = lastSmsEpochMs,
+            nowEpochMs = nowEpochMs,
+            effectiveDemoMode = effectiveDemoMode
+        )
+        return MonitorDecision.AllowOvertimeUnlocked(
+            packageName = pkg,
+            limitMs = limitMs,
+            usedMs = usedBlockedMs,
+            overtimeMs = overtimeMs,
+            warningState = warningState
+        )
     }
 }

@@ -87,15 +87,17 @@ private fun LockInRoot() {
     }
 
     val onVersionTap: () -> Unit = {
-        val nextCount = versionTapCount + 1
-        if (nextCount >= SystemDConfig.DEMO_TAP_COUNT) {
-            val nextDemo = !settings.demoMode
-            versionTapCount = 0
-            scope.launch {
-                app.repository.setDemoMode(nextDemo)
+        if (SystemDConfig.isDemoBuildEnabled) {
+            val nextCount = versionTapCount + 1
+            if (nextCount >= SystemDConfig.DEMO_TAP_COUNT) {
+                val nextDemo = !settings.demoMode
+                versionTapCount = 0
+                scope.launch {
+                    app.repository.setDemoMode(nextDemo)
+                }
+            } else {
+                versionTapCount = nextCount
             }
-        } else {
-            versionTapCount = nextCount
         }
     }
 
@@ -119,7 +121,7 @@ private fun LockInRoot() {
             PermissionChecklistScreen(
                 state = permissionState,
                 versionName = BuildConfig.VERSION_NAME,
-                isDemoMode = settings.demoMode,
+                isDemoMode = SystemDConfig.effectiveDemoMode(settings.demoMode),
                 onVersionTap = onVersionTap,
                 onRefreshPermissions = refreshPermissions,
                 onContinue = {
@@ -136,7 +138,7 @@ private fun LockInRoot() {
                 tasksState = tasksState,
                 rulesState = rulesState,
                 versionName = BuildConfig.VERSION_NAME,
-                isDemoMode = settings.demoMode,
+                isDemoMode = SystemDConfig.effectiveDemoMode(settings.demoMode),
                 onVersionTap = onVersionTap,
                 onOpenPermissions = {
                     refreshPermissions()
@@ -168,7 +170,8 @@ private fun LockInRoot() {
                 onSelectRuleMode = rulesViewModel::setRuleMode,
                 onSetDailyLimitMinutes = rulesViewModel::setDailyLimitMinutes,
                 onToggleAppBlocked = rulesViewModel::setAppBlocked,
-                onRulesSearchChange = rulesViewModel::onSearchQueryChange
+                onRulesSearchChange = rulesViewModel::onSearchQueryChange,
+                onSaveParentAlertSettings = rulesViewModel::saveParentAlertSettings
             )
         }
     }

@@ -88,8 +88,11 @@ fun LockInHomeScreen(
     onSetDailyLimitMinutes: (Int) -> Unit,
     onToggleAppBlocked: (AppRuleRowUi, Boolean) -> Unit,
     onRulesSearchChange: (String) -> Unit,
+    onSaveParentAlertSettings: (String, String, String, Boolean, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showParentAlert by rememberSaveable { mutableStateOf(false) }
+
     if (focusState.isSetupOpen) {
         SessionSetupScreen(
             uiState = focusState,
@@ -105,6 +108,18 @@ fun LockInHomeScreen(
             onToggleTaskForSession = onToggleTaskSession,
             onStartSession = onStartFocusSession,
             modifier = modifier
+        )
+        return
+    }
+
+    if (showParentAlert) {
+        ParentAlertScreen(
+            uiState = rulesState,
+            versionName = versionName,
+            isDemoMode = isDemoMode,
+            onVersionTap = onVersionTap,
+            onBack = { showParentAlert = false },
+            onSaveParentAlertSettings = onSaveParentAlertSettings
         )
         return
     }
@@ -178,7 +193,8 @@ fun LockInHomeScreen(
                         onSetDailyLimitMinutes = onSetDailyLimitMinutes,
                         onToggleAppBlocked = onToggleAppBlocked,
                         onSearchQueryChange = onRulesSearchChange,
-                        onOpenPermissions = onOpenPermissions
+                        onOpenPermissions = onOpenPermissions,
+                        onOpenParentAlert = { showParentAlert = true }
                     )
                 }
             }

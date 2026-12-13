@@ -27,10 +27,10 @@
 
 ## Daily limit and overtime
 1. Limit used up: show the Limit Reached screen. Main button **Close**. Small link **Unlock anyway**.
-2. After Unlock anyway, count time while a blocked app is in front. This is overtime.
-3. Overtime adds up across the whole day. Closing the app pauses the count and never resets it.
-4. At 8 minutes: red warning screen and red pill, with a countdown.
-5. At 10 minutes: send one parent SMS, only if alerts are on. At most one per 24 hours.
+2. After Unlock anyway, count time only while a blocked app is in front and the screen is on. This is overtime.
+3. Overtime adds up across the whole day. Closing the app or turning the screen off pauses the count and never resets it.
+4. At 8 minutes: show the full-screen red Overtime Warning for 5 seconds, then shrink to the red floating pill so the app remains usable (counting down until SMS if alerts are on, or reading OVER LIMIT · CLOSE APP if alerts are off).
+5. At 10 minutes: dispatch one parent SMS only if alerts are on (at most one per 24 hours, recorded and displayed as sent only after the OS confirms sending succeeded), and lock blocked apps again until midnight without offering Unlock anyway (only the 10-second Emergency Exit gives a temporary 5-minute unlock).
 6. Unlock anyway is not offered during a focus session.
 7. Once today's limit is used up, changes that loosen the rules (such as turning the daily limit off, raising the daily limit, unblocking any blocked app, or switching to a less restrictive mode) apply starting tomorrow instead of today.
 
@@ -57,7 +57,8 @@ Phone dialer, emergency calls, Android Settings, default SMS app, launcher, keyb
 - Message: "LockIn: [Name] used locked apps for 10 minutes after the daily limit."
 - Sent on the default SMS SIM (`SubscriptionManager.getDefaultSmsSubscriptionId()`). If none is set, ask the student to choose a SIM when turning alerts on.
 - API 31 and up: `context.getSystemService(SmsManager::class.java).createForSubscriptionId(subId)`. API 29 and 30: `SmsManager.getSmsManagerForSubscriptionId(subId)`. Never `SmsManager.getDefault()`.
-- Needs mobile signal. Show in the app if sending failed.
+- Needs mobile signal. Confirm sending via Android's `sentIntent` result (`RESULT_OK`), only show "SMS sent" when confirmed, and show in the app if sending failed.
+- In Demo mode, send only to a separate typed demo phone number—never to the real parent number.
 
 ## Waking years
 - Daily average = last 7 days of use of blocked apps.
@@ -78,11 +79,12 @@ Phone dialer, emergency calls, Android Settings, default SMS app, launcher, keyb
 - While the phone stays on, check timers against `SystemClock.elapsedRealtime()` so changing the clock does not end a session.
 
 ## Demo mode
-Tap the version number 5 times. Show a DEMO label on screen.
+Debug builds only (not available in the final signed release APK). Tap the version number 5 times. Show a DEMO label on screen.
+- Demo mode keeps its own separate usage, overtime, and SMS cooldown counters, reset each time Demo mode is turned on.
 - 25 min preset: 15 s. 45, 60 and 90 min presets: 60 s.
 - Early proof unlock: after 5 s (longer presets only). Demo this on the 45 min preset.
-- Daily limit: 20 s. Overtime warning: at 8 s. SMS: at 20 s.
-- Send demo SMS to a second demo phone only.
+- Daily limit: 20 s. Overtime warning: at 8 s (5 s full-screen warning, then red pill). SMS: at 20 s, then pill reads `OVER LIMIT · CLOSE APP`.
+- Send demo SMS only to a separate typed demo phone number (never the real parent number).
 
 ## Distribution note
 APK through GitHub Releases. Android developer verification is due to reach India in 2027 (no exact date seen), so check the current rules before release.

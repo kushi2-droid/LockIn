@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krushi.systemd.data.model.OvertimeLogic
 import com.krushi.systemd.data.model.RuleMode
 import com.krushi.systemd.permissions.PermissionChecklistState
 import com.krushi.systemd.timer.FocusSessionMath
@@ -62,6 +63,7 @@ fun RulesScreen(
     onToggleAppBlocked: (AppRuleRowUi, Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onOpenPermissions: () -> Unit,
+    onOpenParentAlert: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showLimitDialog by rememberSaveable { mutableStateOf(false) }
@@ -161,6 +163,14 @@ fun RulesScreen(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
+                        if (uiState.unlockedAnywayToday && uiState.overtimeMs > 0L) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Overtime today: ${formatUsageDuration(uiState.overtimeMs)}",
+                                color = LockInColors.Red,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         if (uiState.pendingDailyLimitTomorrow != null) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -201,23 +211,29 @@ fun RulesScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
                             text = "PARENT ALERT",
                             color = LockInColors.Ink,
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(4.dp))
+                        val alertSummary = when {
+                            uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_SENT -> "On · Last SMS confirmed sent"
+                            uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED -> "Not sent: ${uiState.lastSmsStatusDetail.ifBlank { "Delivery failed" }}"
+                            uiState.parentAlertsEnabled && isDemoMode -> "On · Demo mode uses separate test number"
+                            uiState.parentAlertsEnabled -> "On · Sends once at 10m overtime"
+                            else -> "Off by default"
+                        }
                         Text(
-                            text = "Off by default (Stage 5)",
-                            color = LockInColors.Muted,
+                            text = alertSummary,
+                            color = if (uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) LockInColors.Red else LockInColors.Muted,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    MatteStatusTag(
-                        text = "STAGE 5",
-                        dotColor = LockInColors.Line,
-                        textColor = LockInColors.Muted
+                    MatteSecondaryButton(
+                        text = if (uiState.parentAlertsEnabled) "EDIT" else "SETUP",
+                        onClick = onOpenParentAlert
                     )
                 }
 

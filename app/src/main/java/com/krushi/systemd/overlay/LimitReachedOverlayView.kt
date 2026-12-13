@@ -1,6 +1,7 @@
 package com.krushi.systemd.overlay
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,31 +41,53 @@ fun LimitReachedOverlayView(
     blockedAppName: String,
     usedMs: Long,
     limitMs: Long,
+    overtimeMs: Long,
+    allowUnlockAnyway: Boolean,
     emergencyStatus: EmergencyExitStatus,
     onCloseToHome: () -> Unit,
     onUnlockAnyway: () -> Unit,
     onEmergencyExit: () -> Unit
 ) {
+    val rootModifier = Modifier
+        .fillMaxSize()
+        .background(LockInColors.Matte)
+        .let { base ->
+            if (!allowUnlockAnyway) base.border(LockInDimens.WarningBorder, LockInColors.Red) else base
+        }
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .padding(horizontal = LockInDimens.ScreenPadding, vertical = 20.dp)
+
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LockInColors.Matte)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = LockInDimens.ScreenPadding, vertical = 20.dp),
+        modifier = rootModifier,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(LockInDimens.SectionGap)) {
-            MatteStatusTag(
-                text = "DAILY LIMIT",
-                dotColor = LockInColors.Orange
-            )
+            if (allowUnlockAnyway) {
+                MatteStatusTag(
+                    text = "DAILY LIMIT",
+                    dotColor = LockInColors.Orange
+                )
 
-            Text(
-                text = "DAILY LIMIT OVER",
-                color = LockInColors.Ink,
-                style = MaterialTheme.typography.headlineLarge
-            )
+                Text(
+                    text = "DAILY LIMIT OVER",
+                    color = LockInColors.Ink,
+                    style = MaterialTheme.typography.headlineLarge
+                )
+            } else {
+                MatteStatusTag(
+                    text = "OVERTIME LIMIT",
+                    dotColor = LockInColors.Red,
+                    textColor = LockInColors.Red,
+                    borderColor = LockInColors.Red
+                )
+
+                Text(
+                    text = "OVERTIME LIMIT OVER",
+                    color = LockInColors.Red,
+                    style = MaterialTheme.typography.headlineLarge
+                )
+            }
 
             MatteCard {
                 Text(
@@ -76,7 +99,11 @@ fun LimitReachedOverlayView(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Used ${formatDurationLabel(usedMs)} of ${formatDurationLabel(limitMs)} daily limit today.",
+                    text = if (allowUnlockAnyway) {
+                        "Used ${formatDurationLabel(usedMs)} of ${formatDurationLabel(limitMs)} daily limit today."
+                    } else {
+                        "Used ${formatDurationLabel(usedMs)} limit plus ${formatDurationLabel(overtimeMs)} overtime today."
+                    },
                     color = LockInColors.Muted,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -87,21 +114,23 @@ fun LimitReachedOverlayView(
                 onClick = onCloseToHome
             )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = LockInDimens.MinTouchTarget)
-                    .clickable(onClick = onUnlockAnyway),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Unlock anyway",
-                    color = LockInColors.Muted,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        textDecoration = TextDecoration.Underline
-                    ),
-                    textAlign = TextAlign.Center
-                )
+            if (allowUnlockAnyway) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = LockInDimens.MinTouchTarget)
+                        .clickable(onClick = onUnlockAnyway),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Unlock anyway",
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            textDecoration = TextDecoration.Underline
+                        ),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
 

@@ -84,6 +84,12 @@ object PermissionChecker {
         return powerManager.isIgnoringBatteryOptimizations(context.packageName)
     }
 
+    fun hasSendSmsPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.SEND_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
     fun isVivoDevice(): Boolean =
         Build.MANUFACTURER.equals("vivo", ignoreCase = true) ||
             Build.BRAND.equals("vivo", ignoreCase = true)
@@ -136,6 +142,15 @@ object PermissionChecker {
         launchFirstAvailable(
             context,
             appDetailsIntent(context),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+
+    fun openSimSettings(context: Context): Boolean =
+        launchFirstAvailable(
+            context,
+            Intent("android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS"),
+            Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
+            Intent(Settings.ACTION_WIRELESS_SETTINGS),
             Intent(Settings.ACTION_SETTINGS)
         )
 

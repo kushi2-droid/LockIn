@@ -1,5 +1,6 @@
 package com.krushi.systemd.config
 
+import com.krushi.systemd.BuildConfig
 import kotlin.math.floor
 
 /**
@@ -17,8 +18,17 @@ object SystemDConfig {
     const val EMERGENCY_EXIT_COOLDOWN_MS = 5 * 60_000L
 
     const val OVERTIME_WARNING_MS = 8 * 60_000L
+    const val OVERTIME_WARNING_FLASH_MS = 5_000L
     const val PARENT_SMS_TRIGGER_MS = 10 * 60_000L
     const val PARENT_SMS_COOLDOWN_MS = 24 * 60 * 60_000L
+    const val SMS_SENDING_TIMEOUT_MS = 30_000L
+    const val SMS_RETRY_COOLDOWN_MS = 60_000L
+
+    val isDemoBuildEnabled: Boolean
+        get() = BuildConfig.DEBUG
+
+    fun effectiveDemoMode(savedDemoMode: Boolean): Boolean =
+        isDemoBuildEnabled && savedDemoMode
 
     const val PROOF_VERIFIED_BANNER_MS = 1_500L
     const val MONITOR_POLL_INTERVAL_MS = 120L

@@ -44,10 +44,12 @@ import com.krushi.systemd.ui.theme.LockInDimens
 fun EmergencyExitControl(
     status: EmergencyExitStatus,
     onCompleted: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onHoldingChanged: (Boolean) -> Unit = {}
 ) {
     val currentCanActivate by rememberUpdatedState(status.canActivate)
     val currentOnCompleted by rememberUpdatedState(onCompleted)
+    val currentOnHoldingChanged by rememberUpdatedState(onHoldingChanged)
     val haptics = LocalHapticFeedback.current
     var holdProgress by remember { mutableFloatStateOf(0f) }
 
@@ -57,31 +59,36 @@ fun EmergencyExitControl(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 if (!currentCanActivate) return@awaitEachGesture
                 down.consume()
+                currentOnHoldingChanged(true)
 
                 val startElapsed = SystemClock.elapsedRealtime()
                 var completed = false
 
-                while (true) {
-                    val event = withTimeoutOrNull(45L) {
-                        awaitPointerEvent(PointerEventPass.Main)
-                    }
-                    if (event != null) {
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || !change.pressed) {
+                try {
+                    while (true) {
+                        val event = withTimeoutOrNull(45L) {
+                            awaitPointerEvent(PointerEventPass.Main)
+                        }
+                        if (event != null) {
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed) {
+                                break
+                            }
+                        }
+                        val heldMs = (SystemClock.elapsedRealtime() - startElapsed).coerceAtLeast(0L)
+                        holdProgress = (heldMs.toFloat() / SystemDConfig.EMERGENCY_EXIT_HOLD_MS.toFloat())
+                            .coerceIn(0f, 1f)
+
+                        if (heldMs >= SystemDConfig.EMERGENCY_EXIT_HOLD_MS) {
+                            completed = true
                             break
                         }
                     }
-                    val heldMs = (SystemClock.elapsedRealtime() - startElapsed).coerceAtLeast(0L)
-                    holdProgress = (heldMs.toFloat() / SystemDConfig.EMERGENCY_EXIT_HOLD_MS.toFloat())
-                        .coerceIn(0f, 1f)
-
-                    if (heldMs >= SystemDConfig.EMERGENCY_EXIT_HOLD_MS) {
-                        completed = true
-                        break
-                    }
+                } finally {
+                    holdProgress = 0f
+                    currentOnHoldingChanged(false)
                 }
 
-                holdProgress = 0f
                 if (completed && currentCanActivate) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     currentOnCompleted()

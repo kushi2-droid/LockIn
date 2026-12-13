@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.krushi.systemd.MainActivity
+import com.krushi.systemd.data.model.OvertimeWarningState
 import com.krushi.systemd.timer.EmergencyExitStatus
 import com.krushi.systemd.timer.FocusTimerSnapshot
 import com.krushi.systemd.ui.theme.LockInTheme
@@ -32,6 +33,15 @@ sealed interface ActiveLockOverlay {
         val appName: String,
         val usedMs: Long,
         val limitMs: Long,
+        val overtimeMs: Long = 0L,
+        val allowUnlockAnyway: Boolean = true,
+        val emergencyStatus: EmergencyExitStatus
+    ) : ActiveLockOverlay
+
+    data class OvertimeWarning(
+        val packageName: String,
+        val appName: String,
+        val warningState: OvertimeWarningState,
         val emergencyStatus: EmergencyExitStatus
     ) : ActiveLockOverlay
 }
@@ -44,7 +54,8 @@ class LockOverlayController(
     context: Context,
     private val onUseBreak: () -> Unit,
     private val onUnlockAnyway: () -> Unit,
-    private val onEmergencyExit: () -> Unit
+    private val onEmergencyExit: () -> Unit,
+    private val onEmergencyHoldChanged: (Boolean) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val windowManager = appContext.getSystemService(WindowManager::class.java)
@@ -55,6 +66,12 @@ class LockOverlayController(
 
     val isShowing: Boolean
         get() = rootView != null && overlayState.value != null
+
+    val isBlockingLockShowing: Boolean
+        get() = rootView != null && (
+            overlayState.value is ActiveLockOverlay.FocusLock ||
+                overlayState.value is ActiveLockOverlay.LimitReached
+            )
 
     fun showOrUpdate(state: ActiveLockOverlay) {
         if (!Settings.canDrawOverlays(appContext) || windowManager == null) {
@@ -120,10 +137,23 @@ class LockOverlayController(
                                 blockedAppName = current.appName,
                                 usedMs = current.usedMs,
                                 limitMs = current.limitMs,
+                                overtimeMs = current.overtimeMs,
+                                allowUnlockAnyway = current.allowUnlockAnyway,
                                 emergencyStatus = current.emergencyStatus,
                                 onCloseToHome = { goHome() },
                                 onUnlockAnyway = onUnlockAnyway,
                                 onEmergencyExit = onEmergencyExit
+                            )
+                        }
+
+                        is ActiveLockOverlay.OvertimeWarning -> {
+                            OvertimeWarningOverlayView(
+                                blockedAppName = current.appName,
+                                warningState = current.warningState,
+                                emergencyStatus = current.emergencyStatus,
+                                onCloseToHome = { goHome() },
+                                onEmergencyExit = onEmergencyExit,
+                                onEmergencyHoldChanged = onEmergencyHoldChanged
                             )
                         }
 

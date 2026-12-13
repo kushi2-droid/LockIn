@@ -11,10 +11,12 @@ import com.krushi.systemd.data.local.entity.TaskEntity
 import com.krushi.systemd.data.local.entity.TimerStateEntity
 import com.krushi.systemd.data.model.DailyLimitLogic
 import com.krushi.systemd.data.model.MonitorDecision
+import com.krushi.systemd.data.model.OvertimeLogic
 import com.krushi.systemd.data.model.RuleChangeDisposition
 import com.krushi.systemd.data.model.RuleEngine
 import com.krushi.systemd.data.model.RuleMode
 import com.krushi.systemd.data.model.RuleUpdateOutcome
+import com.krushi.systemd.data.model.SmsRecipientResult
 import com.krushi.systemd.timer.DeviceClock
 import com.krushi.systemd.timer.EmergencyExitMath
 import com.krushi.systemd.timer.EmergencyExitStatus
@@ -22,6 +24,7 @@ import com.krushi.systemd.timer.FocusEvaluation
 import com.krushi.systemd.timer.FocusSessionMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -36,6 +39,13 @@ private object DefaultWallClock : DeviceClock {
     override fun bootCount(): Int = -1
 }
 
+data class SmsDispatchRequest(
+    val phoneNumber: String,
+    val message: String,
+    val preferredSubscriptionId: Int,
+    val isDemo: Boolean
+)
+
 class LockInRepository(
     private val database: LockInDatabase,
     private val deviceClock: DeviceClock = DefaultWallClock,
@@ -46,6 +56,10 @@ class LockInRepository(
     private val stateDao = database.stateDao()
     private val timerMutex = Mutex()
     private val rulesMutex = Mutex()
+
+    private var pendingRealOvertimeDate: String? = null
+    private var pendingRealOvertimeMs: Long = 0L
+    private var pendingDemoOvertimeMs: Long = 0L
 
     fun todayDate(): String = todayDateProvider()
 
@@ -62,7 +76,23 @@ class LockInRepository(
         stateDao.observeTimerState().map { it ?: TimerStateEntity() }
 
     fun observeDailyUsage(date: String = todayDate()): Flow<DailyUsageEntity> =
-        stateDao.observeDailyUsage(date).map { it ?: DailyUsageEntity(date = date) }
+        combine(
+            stateDao.observeDailyUsage(date),
+            observeSettings(),
+            observeTimerState()
+        ) { realUsage, settings, timer ->
+            if (SystemDConfig.effectiveDemoMode(settings.demoMode)) {
+                DailyUsageEntity(
+                    date = date,
+                    usedBlockedMs = timer.demoUsedBlockedMs,
+                    overtimeMs = timer.demoOvertimeMs,
+                    unlockedAnyway = timer.demoUnlockedAnyway,
+                    smsSent = timer.demoSmsSent
+                )
+            } else {
+                realUsage ?: DailyUsageEntity(date = date)
+            }
+        }
 
     fun observeLatestSessionLog(): Flow<FocusSessionLogEntity?> =
         stateDao.observeSessionLogs().map { it.firstOrNull() }
@@ -81,8 +111,11 @@ class LockInRepository(
 
     suspend fun ensureDefaults(): Unit = withContext(Dispatchers.IO) {
         rulesMutex.withLock {
-            if (ruleDao.getSettings() == null) {
+            val current = ruleDao.getSettings()
+            if (current == null) {
                 ruleDao.upsertSettings(AppSettingsEntity())
+            } else if (!SystemDConfig.isDemoBuildEnabled && current.demoMode) {
+                ruleDao.upsertSettings(current.copy(demoMode = false))
             }
             promotePendingRulesLocked(todayDate())
         }
@@ -140,8 +173,64 @@ class LockInRepository(
     }
 
     suspend fun setDemoMode(enabled: Boolean) = withContext(Dispatchers.IO) {
-        val current = ruleDao.getSettings() ?: AppSettingsEntity()
-        ruleDao.upsertSettings(current.copy(demoMode = enabled))
+        val effectiveEnabled = SystemDConfig.effectiveDemoMode(enabled)
+        rulesMutex.withLock {
+            val current = ruleDao.getSettings() ?: AppSettingsEntity()
+            val updated = if (effectiveEnabled) {
+                current.copy(
+                    demoMode = true,
+                    demoLastSmsStatus = OvertimeLogic.SMS_STATUS_NONE,
+                    demoLastSmsStatusDetail = "",
+                    demoLastSmsStatusEpochMs = 0L
+                )
+            } else {
+                current.copy(demoMode = false)
+            }
+            ruleDao.upsertSettings(updated)
+        }
+        if (effectiveEnabled) {
+            timerMutex.withLock {
+                pendingDemoOvertimeMs = 0L
+                val timer = stateDao.getTimerState() ?: TimerStateEntity()
+                stateDao.upsertTimerState(
+                    timer.copy(
+                        demoUsedBlockedMs = 0L,
+                        demoOvertimeMs = 0L,
+                        demoUnlockedAnyway = false,
+                        demoSmsSent = false,
+                        demoLastSmsEpochMs = 0L
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun saveParentAlertSettings(
+        studentName: String,
+        parentPhone: String,
+        demoPhone: String,
+        parentAlertsEnabled: Boolean,
+        parentSmsSubscriptionId: Int
+    ): RuleUpdateOutcome = withContext(Dispatchers.IO) {
+        rulesMutex.withLock {
+            if (isSessionLocked()) return@withLock RuleUpdateOutcome.BLOCKED_BY_SESSION
+            val current = ruleDao.getSettings() ?: AppSettingsEntity()
+            ruleDao.upsertSettings(
+                current.copy(
+                    studentName = studentName.trim(),
+                    parentPhone = parentPhone.trim(),
+                    demoPhone = if (SystemDConfig.isDemoBuildEnabled) demoPhone.trim() else current.demoPhone,
+                    parentAlertsEnabled = parentAlertsEnabled,
+                    parentSmsSubscriptionId = parentSmsSubscriptionId,
+                    // Clear stale failure banners after editing alert settings.
+                    lastSmsStatus = if (current.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) OvertimeLogic.SMS_STATUS_NONE else current.lastSmsStatus,
+                    lastSmsStatusDetail = if (current.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) "" else current.lastSmsStatusDetail,
+                    demoLastSmsStatus = if (current.demoLastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) OvertimeLogic.SMS_STATUS_NONE else current.demoLastSmsStatus,
+                    demoLastSmsStatusDetail = if (current.demoLastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) "" else current.demoLastSmsStatusDetail
+                )
+            )
+            RuleUpdateOutcome.APPLIED_NOW
+        }
     }
 
     suspend fun setRuleMode(mode: RuleMode): Boolean =
@@ -325,6 +414,7 @@ class LockInRepository(
             promotePendingRulesLocked(today)
         }
         val settings = ruleDao.getSettings() ?: AppSettingsEntity()
+        val effectiveDemo = SystemDConfig.effectiveDemoMode(settings.demoMode)
         val allRulesByPkg = ruleDao.getAllRules().associateBy { it.packageName }
 
         timerMutex.withLock {
@@ -341,7 +431,7 @@ class LockInRepository(
             ).let { eval ->
                 applyEvaluatedTransition(currentTimer, currentTimer, eval)
             }
-            val latestTimer = stateDao.getTimerState() ?: currentTimer
+            var latestTimer = stateDao.getTimerState() ?: currentTimer
             val emergencyStatus = EmergencyExitMath.evaluate(
                 state = latestTimer,
                 nowEpochMs = nowEpoch,
@@ -350,15 +440,18 @@ class LockInRepository(
             )
 
             var usage = stateDao.getDailyUsage(today) ?: DailyUsageEntity(date = today)
-            val limitMs = SystemDConfig.dailyLimitThresholdMs(settings.dailyLimitMinutes, settings.demoMode)
-            val canAttributeToDailyLimit = limitMs > 0L &&
-                !usage.unlockedAnyway &&
-                !emergencyStatus.isUnlocked &&
-                (focusEval !is FocusEvaluation.Running || focusEval.snapshot.isOnBreak)
+            if (pendingRealOvertimeDate != null && pendingRealOvertimeDate != today) {
+                pendingRealOvertimeMs = 0L
+                pendingRealOvertimeDate = today
+            }
 
-            if (canAttributeToDailyLimit && attributionDeltasMs.isNotEmpty()) {
-                var addedBlockedMs = 0L
-                val studyPkg = (focusEval as? FocusEvaluation.Running)?.snapshot?.allowedStudyAppPackage
+            val limitMs = SystemDConfig.dailyLimitThresholdMs(settings.dailyLimitMinutes, effectiveDemo)
+            val studyPkg = (focusEval as? FocusEvaluation.Running)?.snapshot?.allowedStudyAppPackage
+            val notLockedInFocus = focusEval !is FocusEvaluation.Running || focusEval.snapshot.isOnBreak
+            val eligibleForBlockedAttribution = limitMs > 0L && !emergencyStatus.isUnlocked && notLockedInFocus
+
+            val addedBlockedMs = if (eligibleForBlockedAttribution && attributionDeltasMs.isNotEmpty()) {
+                var sum = 0L
                 for ((pkg, deltaMs) in attributionDeltasMs) {
                     if (deltaMs <= 0L || pkg == studyPkg || alwaysAllowedPackages.contains(pkg)) continue
                     val blocked = RuleEngine.isAppBlocked(
@@ -369,14 +462,68 @@ class LockInRepository(
                         hasLauncherIcon = true
                     )
                     if (blocked) {
-                        addedBlockedMs += deltaMs
+                        sum += deltaMs
                     }
                 }
+                sum
+            } else {
+                0L
+            }
+
+            if (effectiveDemo) {
                 if (addedBlockedMs > 0L) {
-                    usage = usage.copy(usedBlockedMs = usage.usedBlockedMs + addedBlockedMs)
+                    if (latestTimer.demoUsedBlockedMs < limitMs && !latestTimer.demoUnlockedAnyway) {
+                        val nextUsed = (latestTimer.demoUsedBlockedMs + addedBlockedMs).coerceAtMost(limitMs)
+                        latestTimer = latestTimer.copy(demoUsedBlockedMs = nextUsed)
+                        stateDao.upsertTimerState(latestTimer)
+                    } else if (latestTimer.demoUnlockedAnyway) {
+                        val before = latestTimer.demoOvertimeMs + pendingDemoOvertimeMs
+                        pendingDemoOvertimeMs += addedBlockedMs
+                        val after = latestTimer.demoOvertimeMs + pendingDemoOvertimeMs
+                        if (shouldFlushOvertime(pendingDemoOvertimeMs, before, after, effectiveDemo)) {
+                            latestTimer = latestTimer.copy(demoOvertimeMs = after)
+                            pendingDemoOvertimeMs = 0L
+                            stateDao.upsertTimerState(latestTimer)
+                        }
+                    }
+                } else if (pendingDemoOvertimeMs > 0L) {
+                    latestTimer = latestTimer.copy(demoOvertimeMs = latestTimer.demoOvertimeMs + pendingDemoOvertimeMs)
+                    pendingDemoOvertimeMs = 0L
+                    stateDao.upsertTimerState(latestTimer)
+                }
+            } else {
+                if (addedBlockedMs > 0L) {
+                    if (usage.usedBlockedMs < limitMs && !usage.unlockedAnyway) {
+                        val nextUsed = (usage.usedBlockedMs + addedBlockedMs).coerceAtMost(limitMs)
+                        usage = usage.copy(usedBlockedMs = nextUsed)
+                        stateDao.upsertDailyUsage(usage)
+                    } else if (usage.unlockedAnyway) {
+                        pendingRealOvertimeDate = today
+                        val before = usage.overtimeMs + pendingRealOvertimeMs
+                        pendingRealOvertimeMs += addedBlockedMs
+                        val after = usage.overtimeMs + pendingRealOvertimeMs
+                        if (shouldFlushOvertime(pendingRealOvertimeMs, before, after, effectiveDemo)) {
+                            usage = usage.copy(overtimeMs = after)
+                            pendingRealOvertimeMs = 0L
+                            stateDao.upsertDailyUsage(usage)
+                        }
+                    }
+                } else if (pendingRealOvertimeMs > 0L) {
+                    usage = usage.copy(overtimeMs = usage.overtimeMs + pendingRealOvertimeMs)
+                    pendingRealOvertimeMs = 0L
                     stateDao.upsertDailyUsage(usage)
                 }
             }
+
+            val effectiveUsedMs = if (effectiveDemo) latestTimer.demoUsedBlockedMs else usage.usedBlockedMs
+            val effectiveOvertimeMs = if (effectiveDemo) {
+                latestTimer.demoOvertimeMs + pendingDemoOvertimeMs
+            } else {
+                usage.overtimeMs + pendingRealOvertimeMs
+            }
+            val effectiveUnlockedAnyway = if (effectiveDemo) latestTimer.demoUnlockedAnyway else usage.unlockedAnyway
+            val effectiveSmsSent = if (effectiveDemo) latestTimer.demoSmsSent else usage.smsSent
+            val effectiveLastSmsEpochMs = if (effectiveDemo) latestTimer.demoLastSmsEpochMs else latestTimer.lastSmsEpochMs
 
             DailyLimitLogic.decideMonitorAction(
                 foregroundPackage = foregroundPackage,
@@ -386,10 +533,182 @@ class LockInRepository(
                 ruleForPackage = foregroundPackage?.let { allRulesByPkg[it] },
                 focusEval = focusEval,
                 emergencyStatus = emergencyStatus,
-                dailyLimitMinutes = settings.dailyLimitMinutes,
-                demoMode = settings.demoMode,
-                dailyUsage = usage
+                settings = settings,
+                effectiveDemoMode = effectiveDemo,
+                usedBlockedMs = effectiveUsedMs,
+                overtimeMs = effectiveOvertimeMs,
+                unlockedAnyway = effectiveUnlockedAnyway,
+                smsSentInCycle = effectiveSmsSent,
+                lastSmsEpochMs = effectiveLastSmsEpochMs,
+                nowEpochMs = nowEpoch
             )
+        }
+    }
+
+    suspend fun flushPendingOvertime() = withContext(Dispatchers.IO) {
+        timerMutex.withLock {
+            if (pendingDemoOvertimeMs > 0L) {
+                val timer = stateDao.getTimerState() ?: TimerStateEntity()
+                stateDao.upsertTimerState(timer.copy(demoOvertimeMs = timer.demoOvertimeMs + pendingDemoOvertimeMs))
+                pendingDemoOvertimeMs = 0L
+            }
+            if (pendingRealOvertimeMs > 0L) {
+                val today = pendingRealOvertimeDate ?: todayDate()
+                val usage = stateDao.getDailyUsage(today) ?: DailyUsageEntity(date = today)
+                stateDao.upsertDailyUsage(usage.copy(overtimeMs = usage.overtimeMs + pendingRealOvertimeMs))
+                pendingRealOvertimeMs = 0L
+            }
+        }
+    }
+
+    private fun shouldFlushOvertime(
+        pendingDeltaMs: Long,
+        beforeTotalMs: Long,
+        afterTotalMs: Long,
+        effectiveDemo: Boolean
+    ): Boolean {
+        if (pendingDeltaMs >= SystemDConfig.OVERTIME_SAVE_INTERVAL_MS) return true
+        val warnAt = SystemDConfig.overtimeWarningThresholdMs(effectiveDemo)
+        val smsAt = SystemDConfig.parentSmsThresholdMs(effectiveDemo)
+        return (beforeTotalMs < warnAt && afterTotalMs >= warnAt) ||
+            (beforeTotalMs < smsAt && afterTotalMs >= smsAt)
+    }
+
+    suspend fun tryAcquireSmsDispatch(): SmsDispatchRequest? = withContext(Dispatchers.IO) {
+        val now = deviceClock.nowEpochMs()
+        rulesMutex.withLock {
+            timerMutex.withLock {
+                val settings = ruleDao.getSettings() ?: AppSettingsEntity()
+                val effectiveDemo = SystemDConfig.effectiveDemoMode(settings.demoMode)
+                val timer = stateDao.getTimerState() ?: TimerStateEntity()
+                val today = todayDate()
+                val usage = stateDao.getDailyUsage(today) ?: DailyUsageEntity(date = today)
+
+                val overtimeMs = if (effectiveDemo) {
+                    timer.demoOvertimeMs + pendingDemoOvertimeMs
+                } else {
+                    usage.overtimeMs + pendingRealOvertimeMs
+                }
+                val smsSent = if (effectiveDemo) timer.demoSmsSent else usage.smsSent
+                val lastSmsEpoch = if (effectiveDemo) timer.demoLastSmsEpochMs else timer.lastSmsEpochMs
+                val status = if (effectiveDemo) settings.demoLastSmsStatus else settings.lastSmsStatus
+                val statusAt = if (effectiveDemo) settings.demoLastSmsStatusEpochMs else settings.lastSmsStatusEpochMs
+
+                if (!OvertimeLogic.canDispatchSms(
+                        settings = settings,
+                        effectiveDemoMode = effectiveDemo,
+                        overtimeMs = overtimeMs,
+                        smsSentInCycle = smsSent,
+                        lastSmsEpochMs = lastSmsEpoch,
+                        nowEpochMs = now
+                    )
+                ) {
+                    return@withLock null
+                }
+
+                if (status == OvertimeLogic.SMS_STATUS_SENDING &&
+                    (now - statusAt) < SystemDConfig.SMS_SENDING_TIMEOUT_MS
+                ) {
+                    return@withLock null
+                }
+                if (status == OvertimeLogic.SMS_STATUS_FAILED &&
+                    (now - statusAt) < SystemDConfig.SMS_RETRY_COOLDOWN_MS
+                ) {
+                    return@withLock null
+                }
+
+                val recipient = OvertimeLogic.resolveSmsRecipient(settings, effectiveDemo) as? SmsRecipientResult.Valid
+                    ?: return@withLock null
+
+                val updatedSettings = if (effectiveDemo) {
+                    settings.copy(
+                        demoLastSmsStatus = OvertimeLogic.SMS_STATUS_SENDING,
+                        demoLastSmsStatusDetail = "Sending parent alert...",
+                        demoLastSmsStatusEpochMs = now
+                    )
+                } else {
+                    settings.copy(
+                        lastSmsStatus = OvertimeLogic.SMS_STATUS_SENDING,
+                        lastSmsStatusDetail = "Sending parent alert...",
+                        lastSmsStatusEpochMs = now
+                    )
+                }
+                ruleDao.upsertSettings(updatedSettings)
+
+                SmsDispatchRequest(
+                    phoneNumber = recipient.phoneNumber,
+                    message = OvertimeLogic.formatAlertMessage(settings.studentName),
+                    preferredSubscriptionId = settings.parentSmsSubscriptionId,
+                    isDemo = effectiveDemo
+                )
+            }
+        }
+    }
+
+    suspend fun recordSmsSendConfirmed(isDemo: Boolean, confirmedEpochMs: Long) = withContext(Dispatchers.IO) {
+        rulesMutex.withLock {
+            timerMutex.withLock {
+                val settings = ruleDao.getSettings() ?: AppSettingsEntity()
+                val timer = stateDao.getTimerState() ?: TimerStateEntity()
+                if (isDemo) {
+                    val flushedOvertime = timer.demoOvertimeMs + pendingDemoOvertimeMs
+                    pendingDemoOvertimeMs = 0L
+                    stateDao.upsertTimerState(
+                        timer.copy(
+                            demoOvertimeMs = flushedOvertime,
+                            demoSmsSent = true,
+                            demoLastSmsEpochMs = confirmedEpochMs
+                        )
+                    )
+                    ruleDao.upsertSettings(
+                        settings.copy(
+                            demoLastSmsStatus = OvertimeLogic.SMS_STATUS_SENT,
+                            demoLastSmsStatusDetail = "SMS confirmed sent",
+                            demoLastSmsStatusEpochMs = confirmedEpochMs
+                        )
+                    )
+                } else {
+                    val today = todayDate()
+                    val usage = stateDao.getDailyUsage(today) ?: DailyUsageEntity(date = today)
+                    val flushedOvertime = usage.overtimeMs + pendingRealOvertimeMs
+                    pendingRealOvertimeMs = 0L
+                    stateDao.upsertDailyUsage(
+                        usage.copy(
+                            overtimeMs = flushedOvertime,
+                            smsSent = true
+                        )
+                    )
+                    stateDao.upsertTimerState(timer.copy(lastSmsEpochMs = confirmedEpochMs))
+                    ruleDao.upsertSettings(
+                        settings.copy(
+                            lastSmsStatus = OvertimeLogic.SMS_STATUS_SENT,
+                            lastSmsStatusDetail = "SMS confirmed sent",
+                            lastSmsStatusEpochMs = confirmedEpochMs
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun recordSmsSendFailed(isDemo: Boolean, reason: String, atEpochMs: Long) = withContext(Dispatchers.IO) {
+        rulesMutex.withLock {
+            val settings = ruleDao.getSettings() ?: AppSettingsEntity()
+            val cleanReason = reason.trim().ifEmpty { "Unknown carrier error" }
+            val updated = if (isDemo) {
+                settings.copy(
+                    demoLastSmsStatus = OvertimeLogic.SMS_STATUS_FAILED,
+                    demoLastSmsStatusDetail = cleanReason,
+                    demoLastSmsStatusEpochMs = atEpochMs
+                )
+            } else {
+                settings.copy(
+                    lastSmsStatus = OvertimeLogic.SMS_STATUS_FAILED,
+                    lastSmsStatusDetail = cleanReason,
+                    lastSmsStatusEpochMs = atEpochMs
+                )
+            }
+            ruleDao.upsertSettings(updated)
         }
     }
 
@@ -416,11 +735,19 @@ class LockInRepository(
     }
 
     suspend fun unlockDailyLimitAnyway() = withContext(Dispatchers.IO) {
+        val effectiveDemo = SystemDConfig.effectiveDemoMode((ruleDao.getSettings() ?: AppSettingsEntity()).demoMode)
         timerMutex.withLock {
-            val today = todayDate()
-            val current = stateDao.getDailyUsage(today) ?: DailyUsageEntity(date = today)
-            if (!current.unlockedAnyway) {
-                stateDao.upsertDailyUsage(current.copy(unlockedAnyway = true))
+            if (effectiveDemo) {
+                val timer = stateDao.getTimerState() ?: TimerStateEntity()
+                if (!timer.demoUnlockedAnyway) {
+                    stateDao.upsertTimerState(timer.copy(demoUnlockedAnyway = true))
+                }
+            } else {
+                val today = todayDate()
+                val current = stateDao.getDailyUsage(today) ?: DailyUsageEntity(date = today)
+                if (!current.unlockedAnyway) {
+                    stateDao.upsertDailyUsage(current.copy(unlockedAnyway = true))
+                }
             }
         }
     }
@@ -445,11 +772,16 @@ class LockInRepository(
         today: String,
         settings: AppSettingsEntity
     ): Boolean {
-        val usage = stateDao.getDailyUsage(today)
+        val effectiveDemo = SystemDConfig.effectiveDemoMode(settings.demoMode)
+        val usedBlockedMs = if (effectiveDemo) {
+            stateDao.getTimerState()?.demoUsedBlockedMs ?: 0L
+        } else {
+            stateDao.getDailyUsage(today)?.usedBlockedMs ?: 0L
+        }
         return DailyLimitLogic.isLimitExhausted(
-            dailyUsage = usage,
+            usedBlockedMs = usedBlockedMs,
             dailyLimitMinutes = settings.dailyLimitMinutes,
-            demoMode = settings.demoMode
+            demoMode = effectiveDemo
         )
     }
 
@@ -497,7 +829,7 @@ class LockInRepository(
                 breakMinutesEach = breakMinutesEach,
                 allowedStudyAppPackage = allowedStudyAppPackage,
                 allowedStudyAppLabel = allowedStudyAppLabel,
-                demoMode = settings.demoMode,
+                demoMode = SystemDConfig.effectiveDemoMode(settings.demoMode),
                 nowEpochMs = deviceClock.nowEpochMs(),
                 nowElapsedMs = deviceClock.nowElapsedMs(),
                 currentBootCount = deviceClock.bootCount(),

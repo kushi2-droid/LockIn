@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.krushi.systemd.MainActivity
+import com.krushi.systemd.data.model.OvertimeWarningState
 import com.krushi.systemd.timer.FocusTimerSnapshot
 import com.krushi.systemd.ui.theme.LockInDimens
 import com.krushi.systemd.ui.theme.LockInTheme
@@ -29,7 +30,7 @@ class FloatingPillController(private val context: Context) {
 
     private val appContext = context.applicationContext
     private val windowManager = appContext.getSystemService(WindowManager::class.java)
-    private val snapshotState = mutableStateOf<FocusTimerSnapshot?>(null)
+    private val contentState = mutableStateOf<FloatingPillContent?>(null)
 
     private var composeView: ComposeView? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
@@ -37,16 +38,24 @@ class FloatingPillController(private val context: Context) {
     private var currentSnapSlot = PillSnapSlot.CENTER
 
     fun showOrUpdate(snapshot: FocusTimerSnapshot) {
+        showContent(FloatingPillContent.Focus(snapshot))
+    }
+
+    fun showWarning(warningState: OvertimeWarningState) {
+        showContent(FloatingPillContent.Warning(warningState))
+    }
+
+    private fun showContent(content: FloatingPillContent) {
         if (!Settings.canDrawOverlays(appContext) || windowManager == null) {
             hide()
             return
         }
-        snapshotState.value = snapshot
+        contentState.value = content
         if (composeView == null) {
-            attach(snapshot)
+            attach(content)
         } else {
             val params = layoutParams ?: return
-            val pillWidthPx = pillWidthPx(snapshot)
+            val pillWidthPx = pillWidthPx(content)
             val targets = computeSnapTargets(pillWidthPx)
             val targetX = when (currentSnapSlot) {
                 PillSnapSlot.LEFT -> targets.first
@@ -65,7 +74,7 @@ class FloatingPillController(private val context: Context) {
     }
 
     fun hide() {
-        snapshotState.value = null
+        contentState.value = null
         val view = composeView ?: return
         composeView = null
         layoutParams = null
@@ -78,12 +87,12 @@ class FloatingPillController(private val context: Context) {
         lifecycleOwner = null
     }
 
-    private fun attach(initialSnapshot: FocusTimerSnapshot) {
+    private fun attach(initialContent: FloatingPillContent) {
         val wm = windowManager ?: return
         val owner = OverlayLifecycleOwner()
         owner.onAttach()
 
-        val pillWidthPx = pillWidthPx(initialSnapshot)
+        val pillWidthPx = pillWidthPx(initialContent)
         val targets = computeSnapTargets(pillWidthPx)
         val initialX = when (currentSnapSlot) {
             PillSnapSlot.LEFT -> targets.first
@@ -108,11 +117,16 @@ class FloatingPillController(private val context: Context) {
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
                 LockInTheme {
-                    val snap = snapshotState.value
-                    if (snap != null) {
+                    val content = contentState.value
+                    if (content != null) {
                         FloatingPillView(
-                            snapshot = snap,
-                            onTap = { reopenApp() },
+                            content = content,
+                            onTap = {
+                                when (content) {
+                                    is FloatingPillContent.Focus -> reopenApp()
+                                    is FloatingPillContent.Warning -> goHome()
+                                }
+                            },
                             onDragX = { deltaX -> dragHorizontally(deltaX) },
                             onDragEnd = { snapToNearestSlot() }
                         )
@@ -135,8 +149,8 @@ class FloatingPillController(private val context: Context) {
         val wm = windowManager ?: return
         val view = composeView ?: return
         val params = layoutParams ?: return
-        val snap = snapshotState.value ?: return
-        val (leftX, _, rightX) = computeSnapTargets(pillWidthPx(snap))
+        val content = contentState.value ?: return
+        val (leftX, _, rightX) = computeSnapTargets(pillWidthPx(content))
         params.x = (params.x + deltaX.roundToInt()).coerceIn(leftX, rightX)
         try {
             wm.updateViewLayout(view, params)
@@ -149,8 +163,8 @@ class FloatingPillController(private val context: Context) {
         val wm = windowManager ?: return
         val view = composeView ?: return
         val params = layoutParams ?: return
-        val snap = snapshotState.value ?: return
-        val (leftX, centerX, rightX) = computeSnapTargets(pillWidthPx(snap))
+        val content = contentState.value ?: return
+        val (leftX, centerX, rightX) = computeSnapTargets(pillWidthPx(content))
         val candidates = listOf(
             PillSnapSlot.LEFT to leftX,
             PillSnapSlot.CENTER to centerX,
@@ -181,11 +195,28 @@ class FloatingPillController(private val context: Context) {
         }
     }
 
-    private fun pillWidthPx(snapshot: FocusTimerSnapshot): Int {
-        val dp = if (snapshot.isOnBreak || snapshot.isPaused) {
-            LockInDimens.PillWidthBreak.value
-        } else {
-            LockInDimens.PillWidthFocus.value
+    private fun goHome() {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            appContext.startActivity(intent)
+        } catch (_: Exception) {
+            // Ignore safely.
+        }
+    }
+
+    private fun pillWidthPx(content: FloatingPillContent): Int {
+        val dp = when (content) {
+            is FloatingPillContent.Warning -> LockInDimens.PillWidthWarning.value
+            is FloatingPillContent.Focus -> {
+                if (content.snapshot.isOnBreak || content.snapshot.isPaused) {
+                    LockInDimens.PillWidthBreak.value
+                } else {
+                    LockInDimens.PillWidthFocus.value
+                }
+            }
         }
         return dpToPx(dp)
     }

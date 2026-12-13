@@ -48,10 +48,13 @@ class SystemDConfigTest {
     @Test
     fun overtimeAndEmergencyThresholdsMatchRules() {
         assertEquals(8 * 60_000L, SystemDConfig.overtimeWarningThresholdMs(demoMode = false))
+        assertEquals(5_000L, SystemDConfig.OVERTIME_WARNING_FLASH_MS)
         assertEquals(10 * 60_000L, SystemDConfig.parentSmsThresholdMs(demoMode = false))
         assertEquals(10_000L, SystemDConfig.EMERGENCY_EXIT_HOLD_MS)
         assertEquals(5 * 60_000L, SystemDConfig.EMERGENCY_EXIT_UNLOCK_MS)
         assertEquals(5 * 60_000L, SystemDConfig.EMERGENCY_EXIT_COOLDOWN_MS)
         assertEquals(1_500L, SystemDConfig.PROOF_VERIFIED_BANNER_MS)
+        assertEquals(SystemDConfig.isDemoBuildEnabled, SystemDConfig.effectiveDemoMode(true))
+        assertFalse(SystemDConfig.effectiveDemoMode(false))
     }
 }

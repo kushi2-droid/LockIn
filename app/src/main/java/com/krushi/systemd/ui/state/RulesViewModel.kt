@@ -9,6 +9,7 @@ import com.krushi.systemd.apps.InstalledAppsProvider
 import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.data.local.entity.DailyUsageEntity
 import com.krushi.systemd.data.model.DailyLimitLogic
+import com.krushi.systemd.data.model.OvertimeLogic
 import com.krushi.systemd.data.model.RuleEngine
 import com.krushi.systemd.data.model.RuleMode
 import com.krushi.systemd.data.model.RuleUpdateOutcome
@@ -39,6 +40,7 @@ data class RulesUiState(
     val effectiveLimitMs: Long = 0L,
     val isDailyLimitExhausted: Boolean = false,
     val unlockedAnywayToday: Boolean = false,
+    val overtimeMs: Long = 0L,
     val pendingRuleModeTomorrow: RuleMode? = null,
     val pendingDailyLimitTomorrow: Int? = null,
     val deferralBanner: String? = null,
@@ -46,7 +48,15 @@ data class RulesUiState(
     val searchQuery: String = "",
     val apps: List<AppRuleRowUi> = emptyList(),
     val totalInstalledCount: Int = 0,
-    val blockedCount: Int = 0
+    val blockedCount: Int = 0,
+    val parentStudentName: String = "",
+    val parentPhone: String = "",
+    val demoPhone: String = "",
+    val parentAlertsEnabled: Boolean = false,
+    val parentSmsSubscriptionId: Int = -1,
+    val lastSmsStatus: String = "",
+    val lastSmsStatusDetail: String = "",
+    val lastSmsStatusEpochMs: Long = 0L
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -138,14 +148,15 @@ class RulesViewModel(
             }
         }
 
+        val effectiveDemo = SystemDConfig.effectiveDemoMode(settings.demoMode)
         val effectiveLimitMs = SystemDConfig.dailyLimitThresholdMs(
             dailyLimitMinutes = settings.dailyLimitMinutes,
-            demoMode = settings.demoMode
+            demoMode = effectiveDemo
         )
         val exhausted = DailyLimitLogic.isLimitExhausted(
             dailyUsage = todayUsage,
             dailyLimitMinutes = settings.dailyLimitMinutes,
-            demoMode = settings.demoMode
+            demoMode = effectiveDemo
         )
         val today = todayDateFlow.value
         val showPending = settings.deferredRuleEffectiveDate == today
@@ -158,6 +169,7 @@ class RulesViewModel(
             effectiveLimitMs = effectiveLimitMs,
             isDailyLimitExhausted = exhausted,
             unlockedAnywayToday = todayUsage.unlockedAnyway,
+            overtimeMs = todayUsage.overtimeMs,
             pendingRuleModeTomorrow = if (showPending) settings.pendingRuleModeOrNull() else null,
             pendingDailyLimitTomorrow = if (showPending) settings.pendingDailyLimitMinutes else null,
             deferralBanner = notice,
@@ -165,7 +177,15 @@ class RulesViewModel(
             searchQuery = query,
             apps = filteredRows,
             totalInstalledCount = allRows.size,
-            blockedCount = allRows.count { it.isBlocked }
+            blockedCount = allRows.count { it.isBlocked },
+            parentStudentName = settings.studentName,
+            parentPhone = settings.parentPhone,
+            demoPhone = if (SystemDConfig.isDemoBuildEnabled) settings.demoPhone else "",
+            parentAlertsEnabled = settings.parentAlertsEnabled,
+            parentSmsSubscriptionId = settings.parentSmsSubscriptionId,
+            lastSmsStatus = if (effectiveDemo) settings.demoLastSmsStatus else settings.lastSmsStatus,
+            lastSmsStatusDetail = if (effectiveDemo) settings.demoLastSmsStatusDetail else settings.lastSmsStatusDetail,
+            lastSmsStatusEpochMs = if (effectiveDemo) settings.demoLastSmsStatusEpochMs else settings.lastSmsStatusEpochMs
         )
     }.stateIn(
         scope = viewModelScope,
@@ -247,6 +267,24 @@ class RulesViewModel(
                 alwaysAllowedPackages = alwaysAllowed
             )
             handleOutcome(outcome)
+        }
+    }
+
+    fun saveParentAlertSettings(
+        studentName: String,
+        parentPhone: String,
+        demoPhone: String,
+        parentAlertsEnabled: Boolean,
+        parentSmsSubscriptionId: Int
+    ) {
+        viewModelScope.launch {
+            repository.saveParentAlertSettings(
+                studentName = studentName,
+                parentPhone = parentPhone,
+                demoPhone = demoPhone,
+                parentAlertsEnabled = parentAlertsEnabled,
+                parentSmsSubscriptionId = parentSmsSubscriptionId
+            )
         }
     }
 

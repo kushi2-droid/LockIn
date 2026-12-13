@@ -2,7 +2,7 @@
 
 LockIn is an offline Android screen-time reduction app built for students as a **DTI (Design Thinking and Innovation)** college project. It adds deliberate friction around distracting apps using focus timers, daily usage limits, proof-of-study checks, and a waking-years usage metric—without accounts, servers, or internet access.
 
-> **Status note:** Stages 1 through 4 (Matte Hardware setup/theme, Room storage, to-do list, Blacklist/Whitelist app rules, focus timer/breaks/Normal vs Strict modes, time-of-day floating pill, `UsageStatsManager` foreground detection, Focus Lock & Daily Limit overlays, deferred tomorrow rule-loosening, and 10s Emergency Exit) have been tested on the target vivo Android phone (interactive + instrumented device tests). Features marked **Planned** are in upcoming stages.
+> **Status note:** Stages 1 through 5 (Matte Hardware setup/theme, Room storage, to-do list, Blacklist/Whitelist app rules, focus timer/breaks/Normal vs Strict modes, time-of-day floating pill, `UsageStatsManager` foreground detection, Focus Lock & Daily Limit overlays, deferred tomorrow rule-loosening, 10s Emergency Exit, 8m Overtime Warning + Red Pill, opt-in OS-confirmed Parent SMS + 10m post-overtime lock, and debug-only Demo isolation) have been tested on the target vivo Android phone (interactive + instrumented device tests). Features marked **Planned** are in upcoming stages.
 
 ---
 
@@ -13,12 +13,12 @@ LockIn is an offline Android screen-time reduction app built for students as a *
 | Setup & permission checklist | Done | Usage Access and Display Over Other Apps required; Notifications and battery exemption optional; vivo background setup note |
 | To-do list & app rules | Done | Today/Session task lists and per-app blacklist/whitelist stored locally in Room |
 | Focus sessions & breaks | Done | 25 / 45 / 60 / 90 min presets, Normal (pause/resume) vs Strict prompt, up to 20% break time, one optional allowed study app, persistent across reboot |
-| Floating timer pill | Done | Movable time-of-day overlay pill below the status bar (Focus, Break, and Paused states) while LockIn is in the background |
+| Floating timer pill | Done | Movable time-of-day overlay pill below the status bar (Focus, Break, Paused, and Warning states) while LockIn is in the background |
 | Foreground app detection & lock shields | Done | `UsageStatsManager.queryEvents()` (`ACTIVITY_RESUMED`) detection, Focus Lock & Limit Reached overlays, daily limits with tomorrow-deferred loosening, 10s hold emergency exit |
-| Overtime warning & parent SMS | Planned | 8-minute warning screen/pill and opt-in parent SMS at 10 minutes (max 1 per 24h) |
+| Overtime warning & parent SMS | Done | 8-minute warning screen (5s) -> red warning pill, opt-in OS-confirmed parent SMS at 10 minutes (max 1 per 24h), and hard lock without Unlock anyway past 10m overtime |
 | Proof of study checks | Planned | Live photo or session-modified PDF, duplicate hash checks, and offline ML Kit OCR for Strict sessions |
 | Waking-years metric & report export | Planned | 7-day rolling usage projection (`(daily hours / 16) x 50`) with PNG and PDF export |
-| Demo mode | Done | 5-tap version trigger that shortens focus, break, and daily-limit timers for demonstrations (overtime/SMS demo planned for Stage 5) |
+| Demo mode | Done | 5-tap version trigger in debug builds only with isolated counters (reset on enable), shortened timers, and separate Demo SMS recipient protection |
 
 ---
 

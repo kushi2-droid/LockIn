@@ -28,7 +28,7 @@ import com.krushi.systemd.data.local.entity.TimerStateEntity
         ProofRecordEntity::class,
         FocusSessionLogEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(LockInTypeConverters::class)
@@ -70,6 +70,23 @@ abstract class LockInDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN demoPhone TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN lastSmsStatus TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN lastSmsStatusDetail TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN lastSmsStatusEpochMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN demoLastSmsStatus TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN demoLastSmsStatusDetail TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN demoLastSmsStatusEpochMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN demoUsedBlockedMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN demoOvertimeMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN demoUnlockedAnyway INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN demoSmsSent INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN demoLastSmsEpochMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: LockInDatabase? = null
 
@@ -80,7 +97,7 @@ abstract class LockInDatabase : RoomDatabase() {
                     LockInDatabase::class.java,
                     "lockin.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

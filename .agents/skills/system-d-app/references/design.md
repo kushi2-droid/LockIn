@@ -41,10 +41,10 @@ Bottom bar with four tabs: Focus, Tasks, Reality, Rules. Only these four screens
 4. **02 / Tasks and Proof:** Today and Session views with "done" counts that match the list, add task, proof vault, Submit new proof.
 5. **03 / Reality:** waking years in very large type, the basis line ("at 3h 30m a day, over 50 years"), share of waking life, app bars, Export Report.
 6. **04 / Rules:** blacklist or whitelist, app switches, daily limit, parent alert row, "Rules locked during session". Switch ON means blocked.
-7. **Parent alert:** number field, exact message preview, on/off switch (off by default), Save.
+7. **Parent alert:** student name, parent number field, exact message preview, SIM choice when no default SMS SIM is set, on/off switch (off by default, requests `SEND_SMS` only when turned on), SMS send/failure status, Save. In debug Demo mode only, shows a separate demo phone number field (never reuses the parent number).
 8. **Focus lock:** "Blocked: [app]", countdown, bar, task, **Return to Focus** (orange), Use Break (outline), proof button (**Strict mode only**), emergency exit.
-9. **Limit reached:** "Daily limit over", "[App] is locked until midnight", **Close** (orange), Unlock anyway (small link), emergency exit.
-10. **Overtime warning:** 4dp red border, heading "Parent SMS in 01:45" in red, "[App] is past today's limit" in the middle, one solid red **Close app** button, emergency exit. No proof button. If alerts are off, the heading is "Over your limit" and nothing mentions SMS.
+9. **Limit reached:** "Daily limit over", "[App] is locked until midnight", **Close** (orange), Unlock anyway (small link), emergency exit. Once 10m overtime (`20s` Demo) is reached, locks again as **Overtime limit over** with **Close** and emergency exit only (no Unlock anyway).
+10. **Overtime warning:** 4dp red border, heading "Parent SMS in 01:45" in red, "[App] is past today's limit" in the middle, one solid red **Close app** button, emergency exit. No proof button. Shown for 5 seconds at 8:00 overtime, then shrinks to the red Warning pill so the app remains usable until 10:00 overtime. If alerts are off, the heading is "Over your limit" and nothing mentions SMS.
 11. **Time report:** LockIn report title, the fields in `rules.md`, Save PNG, Save PDF.
 
 ## Proof button
@@ -69,5 +69,5 @@ Focus pill adapts automatically to time of day:
 | Focus | 176dp | time-of-day palette (Morning white, Afternoon warm stone, Evening charcoal) | orange dot, shield, time, 8-segment bar |
 | Break | 176dp | #F4F4F0, 1dp Line border, Ink text | green dot, BREAK 04:32 |
 | Paused | 176dp | #F4F4F0, 1dp Line border, Ink text (Normal mode) | muted dot, PAUSED 18:40 |
-| Warning | 232dp | charcoal, 2dp red border | red triangle, SMS IN 01:45 · CLOSE APP (alerts off: OVER LIMIT · CLOSE APP). Tap goes home |
+| Warning | 232dp | charcoal, 2dp red border | red triangle, SMS IN 01:45 · CLOSE APP (alerts off or in cooldown: OVER LIMIT · CLOSE APP). Tap goes home |
 | Verified | 196dp | solid green, white bold | PROOF VERIFIED with a tick, 1.5 s |

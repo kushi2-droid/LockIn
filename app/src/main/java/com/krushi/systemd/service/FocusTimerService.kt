@@ -22,6 +22,9 @@ import com.krushi.systemd.overlay.ActiveLockOverlay
 import com.krushi.systemd.overlay.FloatingPillController
 import com.krushi.systemd.overlay.LockOverlayController
 import com.krushi.systemd.permissions.PermissionChecker
+import com.krushi.systemd.sms.ParentSmsSender
+import com.krushi.systemd.sms.SmsDispatchResult
+import com.krushi.systemd.timer.EmergencyExitMath
 import com.krushi.systemd.timer.FocusEvaluation
 import com.krushi.systemd.timer.FocusSessionMath
 import com.krushi.systemd.timer.FocusTimerSnapshot
@@ -49,6 +52,10 @@ class FocusTimerService : LifecycleService() {
     private var lastLoggedOverlayKey: String? = null
     private var cachedOverlayAppLabel: String? = null
     private var cachedOverlayTaskSummary: String? = null
+    private var overtimeFlashCycleKey: String? = null
+    private var overtimeFlashStartElapsedMs: Long = 0L
+    private var overtimeFlashCompleted: Boolean = false
+    private var isEmergencyExitHolding: Boolean = false
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -97,6 +104,10 @@ class FocusTimerService : LifecycleService() {
                     lockOverlayController.hide()
                     wakeSignal.trySend(Unit)
                 }
+            },
+            onEmergencyHoldChanged = { holding ->
+                isEmergencyExitHolding = holding
+                wakeSignal.trySend(Unit)
             }
         )
         powerManager = getSystemService(PowerManager::class.java)
@@ -117,6 +128,8 @@ class FocusTimerService : LifecycleService() {
                 if (inForeground) {
                     pillController.hide()
                     lockOverlayController.hide()
+                    overtimeFlashStartElapsedMs = 0L
+                    isEmergencyExitHolding = false
                 }
                 wakeSignal.trySend(Unit)
             }
@@ -160,6 +173,7 @@ class FocusTimerService : LifecycleService() {
             while (true) {
                 var eval = app.repository.syncTimerState()
                 val settings = app.repository.getSettings()
+                val effectiveDemo = SystemDConfig.effectiveDemoMode(settings.demoMode)
                 val dailyLimitActive = settings.dailyLimitMinutes > 0
                 isDailyLimitMonitorActive = dailyLimitActive
 
@@ -173,6 +187,7 @@ class FocusTimerService : LifecycleService() {
                         sourceTag = "FocusTimerService"
                     )
                     if (!dailyLimitActive) {
+                        app.repository.flushPendingOvertime()
                         stopServiceCleanly()
                         break
                     }
@@ -186,6 +201,7 @@ class FocusTimerService : LifecycleService() {
                         FocusAlarmScheduler.cancelTransitionWakeup(this@FocusTimerService)
                     }
                     if (!dailyLimitActive) {
+                        app.repository.flushPendingOvertime()
                         pillController.hide()
                         lockOverlayController.hide()
                         stopServiceCleanly()
@@ -222,8 +238,11 @@ class FocusTimerService : LifecycleService() {
                 val isInteractive = powerManager?.isInteractive != false
                 if (!isInteractive) {
                     foregroundMonitor.resetTracking()
+                    app.repository.flushPendingOvertime()
                     pillController.hide()
                     lockOverlayController.hide()
+                    overtimeFlashStartElapsedMs = 0L
+                    isEmergencyExitHolding = false
                     updateOngoingNotificationIfNeeded(snapshot, dailyLimitActive)
 
                     if (snapshot != null && !snapshot.isPaused) {
@@ -239,10 +258,10 @@ class FocusTimerService : LifecycleService() {
                 }
 
                 val nowMs = app.deviceClock.nowEpochMs()
-                val overlayShowing = lockOverlayController.isShowing
+                val isHardBlockingShowing = lockOverlayController.isBlockingLockShowing
                 val pollResult = foregroundMonitor.poll(
                     nowEpochMs = nowMs,
-                    attributeElapsed = !overlayShowing && !app.isAppInForeground.value
+                    attributeElapsed = !isHardBlockingShowing && !app.isAppInForeground.value
                 )
 
                 val decision = if (pollResult != null) {
@@ -264,6 +283,8 @@ class FocusTimerService : LifecycleService() {
 
                 when (decision) {
                     is MonitorDecision.ShowFocusLock -> {
+                        overtimeFlashStartElapsedMs = 0L
+                        isEmergencyExitHolding = false
                         val overlayKey = "FocusLock:${decision.packageName}"
                         val overlayChanged = lastLoggedOverlayKey != overlayKey
                         if (overlayChanged) {
@@ -288,7 +309,12 @@ class FocusTimerService : LifecycleService() {
                     }
 
                     is MonitorDecision.ShowLimitReached -> {
-                        val overlayKey = "LimitReached:${decision.packageName}"
+                        if (decision.shouldAttemptSms) {
+                            attemptParentSmsDispatch(nowMs)
+                        }
+                        overtimeFlashStartElapsedMs = 0L
+                        isEmergencyExitHolding = false
+                        val overlayKey = "LimitReached:${decision.packageName}:${decision.allowUnlockAnyway}"
                         if (lastLoggedOverlayKey != overlayKey) {
                             lastLoggedOverlayKey = overlayKey
                             cachedOverlayAppLabel = foregroundMonitor.resolvePackageMetadata(decision.packageName).label
@@ -303,21 +329,95 @@ class FocusTimerService : LifecycleService() {
                                 appName = appLabel,
                                 usedMs = decision.usedMs,
                                 limitMs = decision.limitMs,
+                                overtimeMs = decision.overtimeMs,
+                                allowUnlockAnyway = decision.allowUnlockAnyway,
                                 emergencyStatus = decision.emergencyStatus
                             )
                         )
                     }
 
-                    MonitorDecision.AllowUnmonitored,
-                    is MonitorDecision.AllowCountingDailyUsage,
                     is MonitorDecision.AllowOvertimeUnlocked -> {
-                        if (lastLoggedOverlayKey != null) {
-                            Log.i(FocusTimerCoordinator.LOG_TAG, "OVERLAY_HIDE prev=$lastLoggedOverlayKey")
-                            lastLoggedOverlayKey = null
-                            cachedOverlayAppLabel = null
-                            cachedOverlayTaskSummary = null
+                        val warning = decision.warningState
+                        val lockInOnTop = app.isAppInForeground.value ||
+                            pollResult?.currentPackage == packageName
+                        if (!warning.isOvertimeWarningActive) {
+                            overtimeFlashCycleKey = null
+                            overtimeFlashStartElapsedMs = 0L
+                            overtimeFlashCompleted = false
+                            isEmergencyExitHolding = false
+                            clearOverlayIfActive()
+                            if (snapshot != null && !lockInOnTop) {
+                                pillController.showOrUpdate(snapshot)
+                            } else {
+                                pillController.hide()
+                            }
+                        } else if (lockInOnTop) {
+                            overtimeFlashStartElapsedMs = 0L
+                            isEmergencyExitHolding = false
+                            clearOverlayIfActive()
+                            pillController.hide()
+                        } else {
+                            val cycleKey = "${app.repository.todayDate()}:$effectiveDemo"
+                            if (overtimeFlashCycleKey != cycleKey) {
+                                overtimeFlashCycleKey = cycleKey
+                                overtimeFlashStartElapsedMs = 0L
+                                overtimeFlashCompleted = false
+                            }
+                            val nowElapsed = app.deviceClock.nowElapsedMs()
+                            if (!overtimeFlashCompleted) {
+                                if (overtimeFlashStartElapsedMs == 0L) {
+                                    overtimeFlashStartElapsedMs = nowElapsed
+                                    Log.i(
+                                        FocusTimerCoordinator.LOG_TAG,
+                                        "OVERTIME_WARNING_SHOW pkg=${decision.packageName} overtimeMs=${decision.overtimeMs} demo=$effectiveDemo"
+                                    )
+                                }
+                                val flashElapsed = (nowElapsed - overtimeFlashStartElapsedMs).coerceAtLeast(0L)
+                                if (flashElapsed < SystemDConfig.OVERTIME_WARNING_FLASH_MS || isEmergencyExitHolding) {
+                                    val overlayKey = "OvertimeWarning:${decision.packageName}"
+                                    if (lastLoggedOverlayKey != overlayKey) {
+                                        lastLoggedOverlayKey = overlayKey
+                                        cachedOverlayAppLabel = foregroundMonitor.resolvePackageMetadata(decision.packageName).label
+                                    }
+                                    val appLabel = cachedOverlayAppLabel
+                                        ?: foregroundMonitor.resolvePackageMetadata(decision.packageName).label
+                                    val timer = app.repository.getTimerState()
+                                    val emergencyStatus = EmergencyExitMath.evaluate(
+                                        state = timer,
+                                        nowEpochMs = nowMs,
+                                        nowElapsedMs = nowElapsed,
+                                        currentBootCount = app.deviceClock.bootCount()
+                                    )
+                                    pillController.hide()
+                                    lockOverlayController.showOrUpdate(
+                                        ActiveLockOverlay.OvertimeWarning(
+                                            packageName = decision.packageName,
+                                            appName = appLabel,
+                                            warningState = warning,
+                                            emergencyStatus = emergencyStatus
+                                        )
+                                    )
+                                } else {
+                                    overtimeFlashCompleted = true
+                                    Log.i(
+                                        FocusTimerCoordinator.LOG_TAG,
+                                        "OVERTIME_WARNING_SHRINK pkg=${decision.packageName} overtimeMs=${decision.overtimeMs}"
+                                    )
+                                    clearOverlayIfActive()
+                                    pillController.showWarning(warning)
+                                }
+                            } else {
+                                clearOverlayIfActive()
+                                pillController.showWarning(warning)
+                            }
                         }
-                        lockOverlayController.hide()
+                    }
+
+                    MonitorDecision.AllowUnmonitored,
+                    is MonitorDecision.AllowCountingDailyUsage -> {
+                        overtimeFlashStartElapsedMs = 0L
+                        isEmergencyExitHolding = false
+                        clearOverlayIfActive()
                         val lockInOnTop = app.isAppInForeground.value ||
                             pollResult?.currentPackage == packageName
                         if (snapshot != null && !lockInOnTop) {
@@ -347,6 +447,53 @@ class FocusTimerService : LifecycleService() {
                 withTimeoutOrNull(waitMs) {
                     wakeSignal.receive()
                 }
+            }
+        }
+    }
+
+    private fun clearOverlayIfActive() {
+        if (lastLoggedOverlayKey != null) {
+            Log.i(FocusTimerCoordinator.LOG_TAG, "OVERLAY_HIDE prev=$lastLoggedOverlayKey")
+            lastLoggedOverlayKey = null
+            cachedOverlayAppLabel = null
+            cachedOverlayTaskSummary = null
+        }
+        lockOverlayController.hide()
+    }
+
+    private suspend fun attemptParentSmsDispatch(attemptEpochMs: Long) {
+        val req = app.repository.tryAcquireSmsDispatch() ?: return
+        Log.i(
+            FocusTimerCoordinator.LOG_TAG,
+            "SMS_DISPATCH demo=${req.isDemo} subId=${req.preferredSubscriptionId}"
+        )
+        when (
+            val result = ParentSmsSender.dispatchSms(
+                context = this@FocusTimerService,
+                destinationPhone = req.phoneNumber,
+                message = req.message,
+                savedSubId = req.preferredSubscriptionId,
+                isDemo = req.isDemo,
+                attemptEpochMs = attemptEpochMs
+            )
+        ) {
+            is SmsDispatchResult.DispatchedPendingConfirmation -> {
+                Log.i(
+                    FocusTimerCoordinator.LOG_TAG,
+                    "SMS_QUEUED demo=${req.isDemo} usedSubId=${result.usedSubscriptionId}"
+                )
+            }
+
+            is SmsDispatchResult.FailedImmediately -> {
+                Log.w(
+                    FocusTimerCoordinator.LOG_TAG,
+                    "SMS_FAILED_IMMEDIATE demo=${req.isDemo} reason=${result.reason}"
+                )
+                app.repository.recordSmsSendFailed(
+                    isDemo = req.isDemo,
+                    reason = result.reason,
+                    atEpochMs = attemptEpochMs
+                )
             }
         }
     }

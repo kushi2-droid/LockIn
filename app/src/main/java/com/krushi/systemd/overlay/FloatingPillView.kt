@@ -38,19 +38,28 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.krushi.systemd.data.model.OvertimeLogic
+import com.krushi.systemd.data.model.OvertimeWarningState
 import com.krushi.systemd.timer.FocusSessionMath
 import com.krushi.systemd.timer.FocusTimerSnapshot
 import com.krushi.systemd.ui.components.EightSegmentBar
 import com.krushi.systemd.ui.theme.LockInColors
 import com.krushi.systemd.ui.theme.LockInDimens
 import com.krushi.systemd.ui.theme.LockInPillTimerTextStyle
+import com.krushi.systemd.ui.theme.LockInWarningPillTextStyle
 import com.krushi.systemd.ui.theme.floatingPillPaletteForHour
 import java.time.LocalTime
 
+sealed interface FloatingPillContent {
+    data class Focus(val snapshot: FocusTimerSnapshot) : FloatingPillContent
+    data class Warning(val warningState: OvertimeWarningState) : FloatingPillContent
+}
+
 @Composable
 fun FloatingPillView(
-    snapshot: FocusTimerSnapshot,
+    content: FloatingPillContent,
     onTap: () -> Unit,
     onDragX: (Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -62,7 +71,6 @@ fun FloatingPillView(
     val haptics = LocalHapticFeedback.current
 
     val pillShape = RoundedCornerShape(LockInDimens.PillRadius)
-    val width = if (snapshot.isOnBreak) LockInDimens.PillWidthBreak else LockInDimens.PillWidthFocus
 
     val gestureModifier = Modifier.pointerInput(Unit) {
         val touchSlop = viewConfiguration.touchSlop
@@ -121,91 +129,157 @@ fun FloatingPillView(
         }
     }
 
-    if (snapshot.isOnBreak || snapshot.isPaused) {
-        val statusLabel = if (snapshot.isOnBreak) "BREAK" else "PAUSED"
-        val dotColor = if (snapshot.isOnBreak) LockInColors.Green else LockInColors.Muted
-        Row(
-            modifier = Modifier
-                .width(width)
-                .height(LockInDimens.PillHeight)
-                .clip(pillShape)
-                .background(LockInColors.BreakPill)
-                .border(LockInDimens.HairlineBorder, LockInColors.Line, pillShape)
-                .then(gestureModifier)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(LockInDimens.StatusDotSize)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "$statusLabel ",
-                color = LockInColors.Ink,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1
-            )
-            Text(
-                text = FocusSessionMath.formatMmSs(snapshot.displayRemainingMs),
-                color = LockInColors.Ink,
-                style = LockInPillTimerTextStyle,
-                maxLines = 1
-            )
-        }
-    } else {
-        val effectiveHour = hourOfDay ?: LocalTime.now().hour
-        val palette = floatingPillPaletteForHour(effectiveHour)
-        Column(
-            modifier = Modifier
-                .width(width)
-                .height(LockInDimens.PillHeight)
-                .clip(pillShape)
-                .background(palette.container)
-                .border(LockInDimens.HairlineBorder, palette.border, pillShape)
-                .then(gestureModifier)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+    when (content) {
+        is FloatingPillContent.Warning -> {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .width(LockInDimens.PillWidthWarning)
+                    .height(LockInDimens.PillHeight)
+                    .clip(pillShape)
+                    .background(LockInColors.Charcoal)
+                    .border(LockInDimens.PillWarningBorder, LockInColors.Red, pillShape)
+                    .then(gestureModifier)
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(LockInDimens.StatusDotSize)
-                        .clip(CircleShape)
-                        .background(palette.dot)
+                WarningTriangleGlyph(
+                    color = LockInColors.Red,
+                    markColor = LockInColors.Card,
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                ShieldGlyph(
-                    color = palette.content,
-                    modifier = Modifier.size(13.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = FocusSessionMath.formatMmSs(snapshot.focusRemainingMs),
-                    color = palette.content,
-                    style = LockInPillTimerTextStyle,
-                    maxLines = 1
+                    text = OvertimeLogic.buildWarningPillText(content.warningState),
+                    color = LockInColors.Card,
+                    style = LockInWarningPillTextStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            EightSegmentBar(
-                elapsed = snapshot.focusedElapsedMs,
-                total = snapshot.totalFocusDurationMs,
-                height = 10.dp,
-                filledColor = palette.filledBar,
-                emptyColor = palette.emptyBar,
-                trayColor = palette.barTray,
-                borderColor = palette.barBorder
-            )
         }
+
+        is FloatingPillContent.Focus -> {
+            val snapshot = content.snapshot
+            val width = if (snapshot.isOnBreak) LockInDimens.PillWidthBreak else LockInDimens.PillWidthFocus
+            if (snapshot.isOnBreak || snapshot.isPaused) {
+                val statusLabel = if (snapshot.isOnBreak) "BREAK" else "PAUSED"
+                val dotColor = if (snapshot.isOnBreak) LockInColors.Green else LockInColors.Muted
+                Row(
+                    modifier = Modifier
+                        .width(width)
+                        .height(LockInDimens.PillHeight)
+                        .clip(pillShape)
+                        .background(LockInColors.BreakPill)
+                        .border(LockInDimens.HairlineBorder, LockInColors.Line, pillShape)
+                        .then(gestureModifier)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(LockInDimens.StatusDotSize)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "$statusLabel ",
+                        color = LockInColors.Ink,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = FocusSessionMath.formatMmSs(snapshot.displayRemainingMs),
+                        color = LockInColors.Ink,
+                        style = LockInPillTimerTextStyle,
+                        maxLines = 1
+                    )
+                }
+            } else {
+                val effectiveHour = hourOfDay ?: LocalTime.now().hour
+                val palette = floatingPillPaletteForHour(effectiveHour)
+                Column(
+                    modifier = Modifier
+                        .width(width)
+                        .height(LockInDimens.PillHeight)
+                        .clip(pillShape)
+                        .background(palette.container)
+                        .border(LockInDimens.HairlineBorder, palette.border, pillShape)
+                        .then(gestureModifier)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(LockInDimens.StatusDotSize)
+                                .clip(CircleShape)
+                                .background(palette.dot)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        ShieldGlyph(
+                            color = palette.content,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = FocusSessionMath.formatMmSs(snapshot.focusRemainingMs),
+                            color = palette.content,
+                            style = LockInPillTimerTextStyle,
+                            maxLines = 1
+                        )
+                    }
+
+                    EightSegmentBar(
+                        elapsed = snapshot.focusedElapsedMs,
+                        total = snapshot.totalFocusDurationMs,
+                        height = 10.dp,
+                        filledColor = palette.filledBar,
+                        emptyColor = palette.emptyBar,
+                        trayColor = palette.barTray,
+                        borderColor = palette.barBorder
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WarningTriangleGlyph(
+    color: Color,
+    markColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val triangle = Path().apply {
+            moveTo(w * 0.5f, h * 0.08f)
+            lineTo(w * 0.94f, h * 0.88f)
+            lineTo(w * 0.06f, h * 0.88f)
+            close()
+        }
+        drawPath(path = triangle, color = color)
+        drawLine(
+            color = markColor,
+            start = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.36f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.62f),
+            strokeWidth = 1.6.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = markColor,
+            radius = 0.9.dp.toPx(),
+            center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.76f)
+        )
     }
 }
 

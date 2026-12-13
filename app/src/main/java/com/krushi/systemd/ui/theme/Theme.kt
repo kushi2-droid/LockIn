@@ -113,6 +113,7 @@ object LockInDimens {
     val ButtonRadius = 10.dp
     val PillRadius = 24.dp
     val HairlineBorder = 1.dp
+    val PillWarningBorder = 2.dp
     val WarningBorder = 4.dp
     val CardShadow = 2.dp
     val MinTouchTarget = 48.dp
@@ -143,6 +144,15 @@ val LockInPillTimerTextStyle = TextStyle(
     fontSize = 15.sp,
     lineHeight = 18.sp,
     letterSpacing = 0.4.sp,
+    fontFeatureSettings = "tnum"
+)
+
+val LockInWarningPillTextStyle = TextStyle(
+    fontFamily = LockInSansFontFamily,
+    fontWeight = FontWeight.Bold,
+    fontSize = 12.sp,
+    lineHeight = 16.sp,
+    letterSpacing = 0.2.sp,
     fontFeatureSettings = "tnum"
 )
 
