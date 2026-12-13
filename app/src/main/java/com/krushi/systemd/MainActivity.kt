@@ -27,6 +27,7 @@ import com.krushi.systemd.data.local.entity.AppSettingsEntity
 import com.krushi.systemd.permissions.PermissionChecker
 import com.krushi.systemd.ui.screens.LockInHomeScreen
 import com.krushi.systemd.ui.screens.PermissionChecklistScreen
+import com.krushi.systemd.ui.state.FocusViewModel
 import com.krushi.systemd.ui.state.RulesViewModel
 import com.krushi.systemd.ui.state.TasksViewModel
 import com.krushi.systemd.ui.theme.LockInColors
@@ -51,6 +52,14 @@ private fun LockInRoot() {
     val app = context.applicationContext as LockInApplication
     val scope = rememberCoroutineScope()
 
+    val focusViewModel: FocusViewModel = viewModel(
+        factory = FocusViewModel.Factory(
+            appContext = app,
+            repository = app.repository,
+            deviceClock = app.deviceClock,
+            appsProvider = app.installedAppsProvider
+        )
+    )
     val tasksViewModel: TasksViewModel = viewModel(
         factory = TasksViewModel.Factory(app.repository)
     )
@@ -61,6 +70,7 @@ private fun LockInRoot() {
     val settings by app.repository.observeSettings().collectAsStateWithLifecycle(
         initialValue = AppSettingsEntity()
     )
+    val focusState by focusViewModel.uiState.collectAsStateWithLifecycle()
     val tasksState by tasksViewModel.uiState.collectAsStateWithLifecycle()
     val rulesState by rulesViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -91,6 +101,7 @@ private fun LockInRoot() {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         refreshPermissions()
+        focusViewModel.refreshOnResume()
         tasksViewModel.refreshDate()
         rulesViewModel.refreshInstalledApps()
     }
@@ -121,6 +132,7 @@ private fun LockInRoot() {
         } else {
             LockInHomeScreen(
                 permissionState = permissionState,
+                focusState = focusState,
                 tasksState = tasksState,
                 rulesState = rulesState,
                 versionName = BuildConfig.VERSION_NAME,
@@ -130,6 +142,17 @@ private fun LockInRoot() {
                     refreshPermissions()
                     showChecklist = true
                 },
+                onOpenFocusSetup = focusViewModel::openSetup,
+                onCloseFocusSetup = focusViewModel::closeSetup,
+                onSelectPreset = focusViewModel::selectPreset,
+                onSelectBreakCount = focusViewModel::selectBreakCount,
+                onAdjustBreakMinutes = focusViewModel::adjustBreakMinutes,
+                onSelectStudyApp = focusViewModel::selectStudyApp,
+                onQuickTaskTitleChange = focusViewModel::onQuickTaskTitleChange,
+                onAddQuickTask = focusViewModel::addQuickTaskForSession,
+                onStartFocusSession = focusViewModel::startSession,
+                onUseBreak = focusViewModel::useBreak,
+                onEndBreakEarly = focusViewModel::endBreakEarly,
                 onSelectTaskTab = tasksViewModel::selectTab,
                 onTaskDraftChange = tasksViewModel::onDraftTitleChange,
                 onAddTask = tasksViewModel::addTask,

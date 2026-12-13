@@ -5,6 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.krushi.systemd.data.local.dao.RuleDao
 import com.krushi.systemd.data.local.dao.StateDao
 import com.krushi.systemd.data.local.dao.TaskDao
@@ -26,7 +28,7 @@ import com.krushi.systemd.data.local.entity.TimerStateEntity
         ProofRecordEntity::class,
         FocusSessionLogEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(LockInTypeConverters::class)
@@ -36,6 +38,18 @@ abstract class LockInDatabase : RoomDatabase() {
     abstract fun stateDao(): StateDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN totalFocusDurationMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN demoModeAtStart INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN isOnBreak INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN pausedFocusRemainingMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN breakDurationMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN savedBootCount INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN allowedStudyAppLabel TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: LockInDatabase? = null
 
@@ -45,7 +59,10 @@ abstract class LockInDatabase : RoomDatabase() {
                     context.applicationContext,
                     LockInDatabase::class.java,
                     "lockin.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
     }
 }

@@ -1,25 +1,42 @@
 package com.krushi.systemd.data.repository
 
+import android.os.SystemClock
 import com.krushi.systemd.data.local.LockInDatabase
 import com.krushi.systemd.data.local.entity.AppRuleEntity
 import com.krushi.systemd.data.local.entity.AppSettingsEntity
+import com.krushi.systemd.data.local.entity.FocusSessionLogEntity
 import com.krushi.systemd.data.local.entity.TaskEntity
 import com.krushi.systemd.data.local.entity.TimerStateEntity
 import com.krushi.systemd.data.model.RuleEngine
 import com.krushi.systemd.data.model.RuleMode
+import com.krushi.systemd.timer.DeviceClock
+import com.krushi.systemd.timer.FocusEvaluation
+import com.krushi.systemd.timer.FocusSessionMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+
+private object DefaultWallClock : DeviceClock {
+    override fun nowEpochMs(): Long = System.currentTimeMillis()
+    override fun nowElapsedMs(): Long = SystemClock.elapsedRealtime()
+    override fun bootCount(): Int = -1
+}
 
 class LockInRepository(
     private val database: LockInDatabase,
+    private val deviceClock: DeviceClock = DefaultWallClock,
     private val todayDateProvider: () -> String = { LocalDate.now().toString() }
 ) {
     private val taskDao = database.taskDao()
     private val ruleDao = database.ruleDao()
     private val stateDao = database.stateDao()
+    private val timerMutex = Mutex()
 
     fun todayDate(): String = todayDateProvider()
 
@@ -34,6 +51,13 @@ class LockInRepository(
 
     fun observeTimerState(): Flow<TimerStateEntity> =
         stateDao.observeTimerState().map { it ?: TimerStateEntity() }
+
+    fun observeLatestSessionLog(): Flow<FocusSessionLogEntity?> =
+        stateDao.observeSessionLogs().map { it.firstOrNull() }
+
+    suspend fun getTimerState(): TimerStateEntity = withContext(Dispatchers.IO) {
+        stateDao.getTimerState() ?: TimerStateEntity()
+    }
 
     suspend fun ensureDefaults(): Unit = withContext(Dispatchers.IO) {
         if (ruleDao.getSettings() == null) {
@@ -114,7 +138,7 @@ class LockInRepository(
 
         val settings = ruleDao.getSettings() ?: AppSettingsEntity()
         val existing = ruleDao.getRule(packageName)
-        val now = System.currentTimeMillis()
+        val now = deviceClock.nowEpochMs()
 
         val updated = when (settings.ruleMode) {
             RuleMode.BLACKLIST -> (existing ?: AppRuleEntity(packageName, appName)).copy(
@@ -147,6 +171,110 @@ class LockInRepository(
             alwaysAllowedPackages = alwaysAllowedPackages,
             hasLauncherIcon = hasLauncherIcon
         )
+    }
+
+    suspend fun startFocusSession(
+        presetMinutes: Int,
+        breakCount: Int,
+        breakMinutesEach: Int,
+        allowedStudyAppPackage: String?,
+        allowedStudyAppLabel: String?
+    ): TimerStateEntity = withContext(Dispatchers.IO) {
+        timerMutex.withLock {
+            val settings = ruleDao.getSettings() ?: AppSettingsEntity()
+            val existing = stateDao.getTimerState() ?: TimerStateEntity()
+            val started = FocusSessionMath.createStartedState(
+                existing = existing,
+                presetMinutes = presetMinutes,
+                breakCount = breakCount,
+                breakMinutesEach = breakMinutesEach,
+                allowedStudyAppPackage = allowedStudyAppPackage,
+                allowedStudyAppLabel = allowedStudyAppLabel,
+                demoMode = settings.demoMode,
+                nowEpochMs = deviceClock.nowEpochMs(),
+                nowElapsedMs = deviceClock.nowElapsedMs(),
+                currentBootCount = deviceClock.bootCount()
+            )
+            stateDao.upsertTimerState(started)
+            started
+        }
+    }
+
+    suspend fun startBreak(): FocusEvaluation = withContext(Dispatchers.IO) {
+        timerMutex.withLock {
+            val current = stateDao.getTimerState() ?: TimerStateEntity()
+            val (nextState, eval) = FocusSessionMath.startBreak(
+                state = current,
+                nowEpochMs = deviceClock.nowEpochMs(),
+                nowElapsedMs = deviceClock.nowElapsedMs(),
+                currentBootCount = deviceClock.bootCount()
+            )
+            applyEvaluatedTransition(current, nextState, eval)
+        }
+    }
+
+    suspend fun endBreakEarly(): FocusEvaluation = withContext(Dispatchers.IO) {
+        timerMutex.withLock {
+            val current = stateDao.getTimerState() ?: TimerStateEntity()
+            val (nextState, eval) = FocusSessionMath.endBreakEarly(
+                state = current,
+                nowEpochMs = deviceClock.nowEpochMs(),
+                nowElapsedMs = deviceClock.nowElapsedMs(),
+                currentBootCount = deviceClock.bootCount()
+            )
+            applyEvaluatedTransition(current, nextState, eval)
+        }
+    }
+
+    suspend fun syncTimerState(): FocusEvaluation = withContext(Dispatchers.IO) {
+        timerMutex.withLock {
+            val current = stateDao.getTimerState() ?: return@withLock FocusEvaluation.Idle
+            val eval = FocusSessionMath.evaluate(
+                state = current,
+                nowEpochMs = deviceClock.nowEpochMs(),
+                nowElapsedMs = deviceClock.nowElapsedMs(),
+                currentBootCount = deviceClock.bootCount()
+            )
+            applyEvaluatedTransition(current, current, eval)
+        }
+    }
+
+    private suspend fun applyEvaluatedTransition(
+        previous: TimerStateEntity,
+        candidateState: TimerStateEntity,
+        eval: FocusEvaluation
+    ): FocusEvaluation {
+        return when (eval) {
+            FocusEvaluation.Idle -> FocusEvaluation.Idle
+            is FocusEvaluation.Running -> {
+                val stateToPersist = eval.normalizedState ?: candidateState
+                if (stateToPersist != previous) {
+                    stateDao.upsertTimerState(stateToPersist)
+                }
+                eval
+            }
+
+            is FocusEvaluation.Completed -> {
+                val cleared = FocusSessionMath.clearSessionState(previous)
+                stateDao.upsertTimerState(cleared)
+                val logDate = Instant.ofEpochMilli(eval.scheduledEndEpochMs)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDate()
+                    .toString()
+                stateDao.insertSessionLog(
+                    FocusSessionLogEntity(
+                        date = logDate,
+                        startedAtEpochMs = eval.startedAtEpochMs,
+                        endedAtEpochMs = eval.scheduledEndEpochMs,
+                        focusedDurationMs = eval.focusedDurationMs,
+                        completed = true,
+                        endedByProof = false,
+                        endedByEmergencyExit = false
+                    )
+                )
+                eval
+            }
+        }
     }
 
     private suspend fun isSessionLocked(): Boolean =

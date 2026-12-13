@@ -1,0 +1,216 @@
+package com.krushi.systemd.timer
+
+import com.krushi.systemd.config.SystemDConfig
+import com.krushi.systemd.data.local.entity.TimerStateEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FocusSessionMathTest {
+
+    @Test
+    fun wallClockChangeWithoutRebootDoesNotEndOrSpeedUpSession() {
+        val startEpoch = 1_000_000L
+        val startElapsed = 50_000L
+        val state = FocusSessionMath.createStartedState(
+            existing = TimerStateEntity(),
+            presetMinutes = 25,
+            breakCount = 0,
+            breakMinutesEach = 0,
+            allowedStudyAppPackage = null,
+            allowedStudyAppLabel = null,
+            demoMode = false,
+            nowEpochMs = startEpoch,
+            nowElapsedMs = startElapsed,
+            currentBootCount = 5
+        )
+
+        // Advance wall clock by +2 hours while elapsedRealtime only advances 90 seconds (same boot)
+        val eval = FocusSessionMath.evaluate(
+            state = state,
+            nowEpochMs = startEpoch + 2 * 60 * 60_000L,
+            nowElapsedMs = startElapsed + 90_000L,
+            currentBootCount = 5
+        ) as FocusEvaluation.Running
+
+        assertFalse(eval.snapshot.isOnBreak)
+        assertEquals(25 * 60_000L - 90_000L, eval.snapshot.focusRemainingMs)
+        assertEquals(90_000L, eval.snapshot.focusedElapsedMs)
+    }
+
+    @Test
+    fun lateWakeLogsScheduledEndTimeInsteadOfWakeTime() {
+        val startEpoch = 10_000_000L
+        val startElapsed = 100_000L
+        val state = FocusSessionMath.createStartedState(
+            existing = TimerStateEntity(),
+            presetMinutes = 25,
+            breakCount = 0,
+            breakMinutesEach = 0,
+            allowedStudyAppPackage = null,
+            allowedStudyAppLabel = null,
+            demoMode = false,
+            nowEpochMs = startEpoch,
+            nowElapsedMs = startElapsed,
+            currentBootCount = 3
+        )
+        val scheduledEnd = startEpoch + 25 * 60_000L
+
+        // Phone sleeps 7 minutes past scheduled end
+        val eval = FocusSessionMath.evaluate(
+            state = state,
+            nowEpochMs = scheduledEnd + 7 * 60_000L,
+            nowElapsedMs = startElapsed + 32 * 60_000L,
+            currentBootCount = 3
+        ) as FocusEvaluation.Completed
+
+        assertEquals(startEpoch, eval.startedAtEpochMs)
+        assertEquals(scheduledEnd, eval.scheduledEndEpochMs)
+        assertEquals(25 * 60_000L, eval.focusedDurationMs)
+    }
+
+    @Test
+    fun breakAutoResumesAndLateWakePastBreakUsesScheduledEnd() {
+        val startEpoch = 1_000_000L
+        val startElapsed = 20_000L
+        val started = FocusSessionMath.createStartedState(
+            existing = TimerStateEntity(),
+            presetMinutes = 25,
+            breakCount = 1,
+            breakMinutesEach = 5,
+            allowedStudyAppPackage = null,
+            allowedStudyAppLabel = null,
+            demoMode = false,
+            nowEpochMs = startEpoch,
+            nowElapsedMs = startElapsed,
+            currentBootCount = 4
+        )
+
+        // Take 5m break after 60s of focus (24m remaining)
+        val breakStartEpoch = startEpoch + 60_000L
+        val breakStartElapsed = startElapsed + 60_000L
+        val (breakState, breakEval) = FocusSessionMath.startBreak(
+            state = started,
+            nowEpochMs = breakStartEpoch,
+            nowElapsedMs = breakStartElapsed,
+            currentBootCount = 4
+        )
+        val midBreakSnap = (breakEval as FocusEvaluation.Running).snapshot
+        assertTrue(midBreakSnap.isOnBreak)
+        assertEquals(5 * 60_000L, midBreakSnap.breakRemainingMs)
+        assertEquals(24 * 60_000L, midBreakSnap.focusRemainingMs)
+        assertEquals(0, midBreakSnap.breaksRemaining)
+
+        // Phone sleeps 40s past break end (total 5m40s after break start)
+        val resumeCheck = FocusSessionMath.evaluate(
+            state = breakState,
+            nowEpochMs = breakStartEpoch + 5 * 60_000L + 40_000L,
+            nowElapsedMs = breakStartElapsed + 5 * 60_000L + 40_000L,
+            currentBootCount = 4
+        ) as FocusEvaluation.Running
+
+        assertFalse(resumeCheck.snapshot.isOnBreak)
+        assertEquals(24 * 60_000L - 40_000L, resumeCheck.snapshot.focusRemainingMs)
+        assertEquals(100_000L, resumeCheck.snapshot.focusedElapsedMs)
+        assertNotNull(resumeCheck.normalizedState)
+
+        // Or if phone sleeps past the entire remaining focus after break, scheduled end is preserved
+        val expectedScheduledEnd = breakStartEpoch + 5 * 60_000L + 24 * 60_000L
+        val lateComplete = FocusSessionMath.evaluate(
+            state = breakState,
+            nowEpochMs = expectedScheduledEnd + 180_000L,
+            nowElapsedMs = breakStartElapsed + 35 * 60_000L,
+            currentBootCount = 4
+        ) as FocusEvaluation.Completed
+
+        assertEquals(expectedScheduledEnd, lateComplete.scheduledEndEpochMs)
+        assertEquals(25 * 60_000L, lateComplete.focusedDurationMs)
+    }
+
+    @Test
+    fun rebootRestoresSessionAndBreakFromEpochTimestamps() {
+        val startEpoch = 5_000_000L
+        val startElapsed = 900_000L
+        val state = FocusSessionMath.createStartedState(
+            existing = TimerStateEntity(),
+            presetMinutes = 45,
+            breakCount = 1,
+            breakMinutesEach = 5,
+            allowedStudyAppPackage = null,
+            allowedStudyAppLabel = null,
+            demoMode = false,
+            nowEpochMs = startEpoch,
+            nowElapsedMs = startElapsed,
+            currentBootCount = 10
+        )
+
+        // Reboot occurred at +15m; new boot has bootCount = 11 and elapsedRealtime reset to 12s
+        val afterRebootEpoch = startEpoch + 15 * 60_000L
+        val afterRebootElapsed = 12_000L
+        val eval = FocusSessionMath.evaluate(
+            state = state,
+            nowEpochMs = afterRebootEpoch,
+            nowElapsedMs = afterRebootElapsed,
+            currentBootCount = 11
+        ) as FocusEvaluation.Running
+
+        assertEquals(30 * 60_000L, eval.snapshot.focusRemainingMs)
+        val rebuilt = eval.normalizedState
+        assertNotNull(rebuilt)
+        assertEquals(11, rebuilt!!.savedBootCount)
+        assertEquals(afterRebootElapsed + 30 * 60_000L, rebuilt.sessionEndElapsedRealtimeMs)
+    }
+
+    @Test
+    fun proofUnlockFollowsPresetAndDemoThresholdsWithoutCountingBreaks() {
+        val startEpoch = 1_000_000L
+        val startElapsed = 10_000L
+
+        // 25m session always shows ADD PROOF
+        val shortState = FocusSessionMath.createStartedState(
+            TimerStateEntity(), 25, 0, 0, null, null, false, startEpoch, startElapsed, 1
+        )
+        val shortEval = FocusSessionMath.evaluate(shortState, startEpoch + 24 * 60_000L, startElapsed + 24 * 60_000L, 1) as FocusEvaluation.Running
+        assertEquals(ProofButtonState.AddProof, shortEval.snapshot.proofButtonState)
+
+        // 45m normal session unlocks at 25m focus elapsed
+        val longState = FocusSessionMath.createStartedState(
+            TimerStateEntity(), 45, 1, 5, null, null, false, startEpoch, startElapsed, 1
+        )
+        val lockedEval = FocusSessionMath.evaluate(longState, startEpoch + 10 * 60_000L, startElapsed + 10 * 60_000L, 1) as FocusEvaluation.Running
+        assertEquals(ProofButtonState.LockedCountdown(15 * 60_000L), lockedEval.snapshot.proofButtonState)
+
+        val readyEval = FocusSessionMath.evaluate(longState, startEpoch + 25 * 60_000L, startElapsed + 25 * 60_000L, 1) as FocusEvaluation.Running
+        assertEquals(ProofButtonState.UploadReady, readyEval.snapshot.proofButtonState)
+
+        // 45m demo session (60s) unlocks at 5s focus elapsed
+        val demoState = FocusSessionMath.createStartedState(
+            TimerStateEntity(), 45, 1, 5, null, null, true, startEpoch, startElapsed, 1
+        )
+        val demoLocked = FocusSessionMath.evaluate(demoState, startEpoch + 2_000L, startElapsed + 2_000L, 1) as FocusEvaluation.Running
+        assertEquals(ProofButtonState.LockedCountdown(3_000L), demoLocked.snapshot.proofButtonState)
+
+        val demoReady = FocusSessionMath.evaluate(demoState, startEpoch + 5_000L, startElapsed + 5_000L, 1) as FocusEvaluation.Running
+        assertEquals(ProofButtonState.UploadReady, demoReady.snapshot.proofButtonState)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun breakBudgetRejectsMoreThanTwentyPercent() {
+        assertEquals(5, SystemDConfig.maxTotalBreakMinutes(25))
+        assertEquals(9, SystemDConfig.maxTotalBreakMinutes(45))
+        assertEquals(12, SystemDConfig.maxTotalBreakMinutes(60))
+        assertEquals(18, SystemDConfig.maxTotalBreakMinutes(90))
+        // 6m exceeds 20% of 25m (5m)
+        SystemDConfig.breakDurationMs(presetMinutes = 25, breakCount = 1, breakMinutesEach = 6, demoMode = false)
+    }
+
+    @Test
+    fun demoBreakStaysWithinTwentyPercentOfDemoSession() {
+        val demo25Break = SystemDConfig.breakDurationMs(25, 1, 5, demoMode = true)
+        assertTrue(demo25Break <= SystemDConfig.maxTotalBreakMs(SystemDConfig.DEMO_SHORT_PRESET_MS))
+        val demo45Break = SystemDConfig.breakDurationMs(45, 2, 4, demoMode = true)
+        assertTrue(demo45Break * 2 <= SystemDConfig.maxTotalBreakMs(SystemDConfig.DEMO_LONG_PRESET_MS))
+    }
+}

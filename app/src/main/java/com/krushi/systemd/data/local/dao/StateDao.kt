@@ -36,6 +36,12 @@ interface StateDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProofRecord(record: ProofRecordEntity): Long
 
+    @Query("SELECT * FROM focus_session_logs ORDER BY endedAtEpochMs DESC")
+    fun observeSessionLogs(): Flow<List<FocusSessionLogEntity>>
+
+    @Query("SELECT * FROM focus_session_logs ORDER BY id DESC LIMIT 1")
+    suspend fun getLatestSessionLog(): FocusSessionLogEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSessionLog(log: FocusSessionLogEntity): Long
 }

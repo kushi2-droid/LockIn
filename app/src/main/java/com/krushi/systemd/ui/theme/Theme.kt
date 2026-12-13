@@ -31,6 +31,7 @@ object LockInColors {
     val Line = Color(0xFFD4D4CF)
     val Orange = Color(0xFFFF5500)
     val Charcoal = Color(0xFF161615)
+    val PillBezel = Color(0xFF2E2E2C)
     val Green = Color(0xFF16A34A)
     val Red = Color(0xFFDC2626)
     val BreakPill = Color(0xFFF4F4F0)
@@ -50,6 +51,11 @@ object LockInDimens {
     val MinTouchTarget = 48.dp
     val PrimaryButtonHeight = 56.dp
     val PillHeight = 48.dp
+    val PillWidthFocus = 176.dp
+    val PillWidthBreak = 176.dp
+    val PillWidthWarning = 232.dp
+    val PillWidthVerified = 196.dp
+    val PillTopMargin = 8.dp
     val StatusDotSize = 8.dp
 }
 
@@ -104,7 +110,8 @@ val LockInTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.5.sp
+        letterSpacing = 0.5.sp,
+        fontFeatureSettings = "tnum"
     ),
     // Minimum 12sp enforced across the entire app.
     labelSmall = TextStyle(

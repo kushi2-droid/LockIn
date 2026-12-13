@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,17 +26,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.krushi.systemd.config.SystemDConfig
+import com.krushi.systemd.apps.InstalledAppInfo
 import com.krushi.systemd.data.local.entity.TaskEntity
 import com.krushi.systemd.data.model.RuleMode
 import com.krushi.systemd.permissions.PermissionChecklistState
-import com.krushi.systemd.ui.components.EightSegmentBar
 import com.krushi.systemd.ui.components.MatteCard
 import com.krushi.systemd.ui.components.MatteDivider
 import com.krushi.systemd.ui.components.MatteScreenHeader
-import com.krushi.systemd.ui.components.MatteSecondaryButton
-import com.krushi.systemd.ui.components.MatteStatusTag
 import com.krushi.systemd.ui.state.AppRuleRowUi
+import com.krushi.systemd.ui.state.FocusUiState
 import com.krushi.systemd.ui.state.RulesUiState
 import com.krushi.systemd.ui.state.TaskListTab
 import com.krushi.systemd.ui.state.TasksUiState
@@ -57,12 +54,24 @@ enum class HomeTab(
 @Composable
 fun LockInHomeScreen(
     permissionState: PermissionChecklistState,
+    focusState: FocusUiState,
     tasksState: TasksUiState,
     rulesState: RulesUiState,
     versionName: String,
     isDemoMode: Boolean,
     onVersionTap: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onOpenFocusSetup: () -> Unit,
+    onCloseFocusSetup: () -> Unit,
+    onSelectPreset: (Int) -> Unit,
+    onSelectBreakCount: (Int) -> Unit,
+    onAdjustBreakMinutes: (Int) -> Unit,
+    onSelectStudyApp: (InstalledAppInfo?) -> Unit,
+    onQuickTaskTitleChange: (String) -> Unit,
+    onAddQuickTask: () -> Unit,
+    onStartFocusSession: () -> Unit,
+    onUseBreak: () -> Unit,
+    onEndBreakEarly: () -> Unit,
     onSelectTaskTab: (TaskListTab) -> Unit,
     onTaskDraftChange: (String) -> Unit,
     onAddTask: () -> Unit,
@@ -79,6 +88,25 @@ fun LockInHomeScreen(
     onRulesSearchChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (focusState.isSetupOpen) {
+        SessionSetupScreen(
+            uiState = focusState,
+            versionName = versionName,
+            onVersionTap = onVersionTap,
+            onBack = onCloseFocusSetup,
+            onSelectPreset = onSelectPreset,
+            onSelectBreakCount = onSelectBreakCount,
+            onAdjustBreakMinutes = onAdjustBreakMinutes,
+            onSelectStudyApp = onSelectStudyApp,
+            onQuickTaskTitleChange = onQuickTaskTitleChange,
+            onAddQuickTask = onAddQuickTask,
+            onToggleTaskForSession = onToggleTaskSession,
+            onStartSession = onStartFocusSession,
+            modifier = modifier
+        )
+        return
+    }
+
     var selectedTab by rememberSaveable { mutableStateOf(HomeTab.FOCUS) }
 
     Column(
@@ -94,14 +122,17 @@ fun LockInHomeScreen(
         ) {
             when (selectedTab) {
                 HomeTab.FOCUS -> {
-                    FocusPlaceholderContent(
-                        permissionState = permissionState,
-                        tasksState = tasksState,
+                    FocusScreen(
+                        uiState = focusState,
                         rulesState = rulesState,
+                        permissionState = permissionState,
                         versionName = versionName,
-                        isDemoMode = isDemoMode,
                         onVersionTap = onVersionTap,
-                        onOpenPermissions = onOpenPermissions
+                        onOpenPermissions = onOpenPermissions,
+                        onOpenSetup = onOpenFocusSetup,
+                        onUseBreak = onUseBreak,
+                        onEndBreakEarly = onEndBreakEarly,
+                        onToggleTaskDone = onToggleTaskDone
                     )
                 }
 
@@ -196,93 +227,6 @@ fun LockInHomeScreen(
 }
 
 @Composable
-private fun FocusPlaceholderContent(
-    permissionState: PermissionChecklistState,
-    tasksState: TasksUiState,
-    rulesState: RulesUiState,
-    versionName: String,
-    isDemoMode: Boolean,
-    onVersionTap: () -> Unit,
-    onOpenPermissions: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = LockInDimens.ScreenPadding, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(LockInDimens.SectionGap)
-    ) {
-        MatteScreenHeader(
-            title = HomeTab.FOCUS.screenHeading,
-            versionName = versionName,
-            isDemoMode = isDemoMode,
-            onVersionTap = onVersionTap
-        )
-
-        if (!permissionState.allRecommendedGranted) {
-            MatteCard(
-                borderColor = if (permissionState.canContinue) LockInColors.Line else LockInColors.Red
-            ) {
-                MatteStatusTag(
-                    text = if (permissionState.canContinue) {
-                        "OPTIONAL PERMISSIONS SKIPPED (${permissionState.optionalGrantedCount}/${PermissionChecklistState.OPTIONAL_TOTAL})"
-                    } else {
-                        "REQUIRED PERMISSIONS MISSING"
-                    },
-                    dotColor = if (permissionState.canContinue) LockInColors.Orange else LockInColors.Red
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = if (permissionState.canContinue) {
-                        "Notifications or battery exemption can be enabled later in Setup."
-                    } else {
-                        "Usage Access or Display Over Other Apps was turned off. Re-grant both before locking apps."
-                    },
-                    color = LockInColors.Muted,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                MatteSecondaryButton(
-                    text = "OPEN SETUP CHECKLIST",
-                    onClick = onOpenPermissions,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        MatteCard {
-            Text(
-                text = "MIN / SEC",
-                color = LockInColors.Muted,
-                style = MaterialTheme.typography.labelSmall
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "25:00",
-                color = LockInColors.Ink,
-                style = MaterialTheme.typography.displayLarge
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            EightSegmentBar(
-                elapsed = 0L,
-                total = SystemDConfig.MIN_SESSION_MINUTES * 60L
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            MatteStatusTag(
-                text = "${rulesState.ruleMode.name} · ${rulesState.blockedCount} APPS BLOCKED",
-                dotColor = LockInColors.Orange
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Session tasks ready: ${tasksState.sessionCounts.formatLabel()}. Focus timer service, session setup, and floating pill will be built in Stage 3.",
-                color = LockInColors.Muted,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-    }
-}
-
-@Composable
 private fun RealityPlaceholderContent(
     versionName: String,
     isDemoMode: Boolean,
@@ -308,7 +252,6 @@ private fun RealityPlaceholderContent(
                 color = LockInColors.Ink,
                 style = MaterialTheme.typography.titleLarge
             )
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Waking-years projection, daily averages, and PNG/PDF report export will be built in Stage 7.",
                 color = LockInColors.Muted,

@@ -27,6 +27,7 @@ object SystemDConfig {
     const val DEMO_TAP_COUNT = 5
     const val DEMO_SHORT_PRESET_MS = 15_000L
     const val DEMO_LONG_PRESET_MS = 60_000L
+    const val DEMO_BREAK_MIN_MS = 1_000L
     const val DEMO_EARLY_PROOF_THRESHOLD_MS = 5_000L
     const val DEMO_DAILY_LIMIT_MS = 20_000L
     const val DEMO_OVERTIME_WARNING_MS = 8_000L
@@ -51,6 +52,32 @@ object SystemDConfig {
     fun maxTotalBreakMs(sessionDurationMs: Long): Long {
         require(sessionDurationMs > 0L)
         return floor(sessionDurationMs * MAX_BREAK_RATIO).toLong()
+    }
+
+    fun maxTotalBreakMinutes(presetMinutes: Int): Int {
+        require(presetMinutes >= MIN_SESSION_MINUTES)
+        return floor(presetMinutes * MAX_BREAK_RATIO).toInt()
+    }
+
+    fun breakDurationMs(
+        presetMinutes: Int,
+        breakCount: Int,
+        breakMinutesEach: Int,
+        demoMode: Boolean
+    ): Long {
+        if (breakCount <= 0 || breakMinutesEach <= 0) return 0L
+        val maxTotalMins = maxTotalBreakMinutes(presetMinutes)
+        require(breakCount * breakMinutesEach <= maxTotalMins) {
+            "Total break time cannot exceed $maxTotalMins minutes for a $presetMinutes-minute session."
+        }
+        if (!demoMode) {
+            return breakMinutesEach * 60_000L
+        }
+        val demoSessionMs = sessionDurationMs(presetMinutes, demoMode = true)
+        val normalSessionMs = sessionDurationMs(presetMinutes, demoMode = false)
+        val demoMaxPerBreak = maxTotalBreakMs(demoSessionMs) / breakCount
+        val proportional = (breakMinutesEach * 60_000L * demoSessionMs) / normalSessionMs
+        return proportional.coerceIn(DEMO_BREAK_MIN_MS, demoMaxPerBreak.coerceAtLeast(DEMO_BREAK_MIN_MS))
     }
 
     fun allowsEarlyProofUnlock(presetMinutes: Int): Boolean = presetMinutes > MIN_SESSION_MINUTES
