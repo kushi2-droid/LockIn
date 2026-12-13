@@ -75,7 +75,8 @@ class RulesViewModel(
                 packageName = app.packageName,
                 mode = settings.ruleMode,
                 rule = rulesByPkg[app.packageName],
-                alwaysAllowedPackages = alwaysAllowedSet
+                alwaysAllowedPackages = alwaysAllowedSet,
+                hasLauncherIcon = true
             )
             AppRuleRowUi(
                 packageName = app.packageName,

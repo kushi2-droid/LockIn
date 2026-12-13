@@ -135,7 +135,8 @@ class LockInRepository(
 
     suspend fun isPackageBlocked(
         packageName: String,
-        alwaysAllowedPackages: Set<String>
+        alwaysAllowedPackages: Set<String>,
+        hasLauncherIcon: Boolean
     ): Boolean = withContext(Dispatchers.IO) {
         val settings = ruleDao.getSettings() ?: AppSettingsEntity()
         val rule = ruleDao.getRule(packageName)
@@ -143,7 +144,8 @@ class LockInRepository(
             packageName = packageName,
             mode = settings.ruleMode,
             rule = rule,
-            alwaysAllowedPackages = alwaysAllowedPackages
+            alwaysAllowedPackages = alwaysAllowedPackages,
+            hasLauncherIcon = hasLauncherIcon
         )
     }
 

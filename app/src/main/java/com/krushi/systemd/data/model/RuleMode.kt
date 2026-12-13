@@ -14,18 +14,20 @@ object RuleEngine {
 
     /**
      * Returns true when [packageName] is blocked under [mode].
-     * Always-allowed packages (LockIn, Settings, default SMS, dialer, launcher, keyboards)
-     * are never blocked.
-     * In WHITELIST mode, any non-exempt app starts blocked (including newly installed apps with null rule)
-     * until explicitly whitelisted (switch turned OFF).
+     * Non-launcher system components ([hasLauncherIcon] == false) and always-allowed packages
+     * (LockIn, Settings, default SMS, dialer, launcher, keyboards) are never blocked.
+     * In WHITELIST mode, any launchable non-exempt app starts blocked (including newly installed
+     * apps with null rule) until explicitly whitelisted (switch turned OFF).
      * In BLACKLIST mode, every app starts allowed until explicitly blacklisted (switch turned ON).
      */
     fun isAppBlocked(
         packageName: String,
         mode: RuleMode,
         rule: AppRuleEntity?,
-        alwaysAllowedPackages: Set<String>
+        alwaysAllowedPackages: Set<String>,
+        hasLauncherIcon: Boolean
     ): Boolean {
+        if (!hasLauncherIcon) return false
         if (alwaysAllowedPackages.contains(packageName)) return false
         return when (mode) {
             RuleMode.BLACKLIST -> rule?.blacklisted == true

@@ -81,6 +81,22 @@ class InstalledAppsProvider(private val context: Context) {
                 .thenBy { it.label.lowercase() }
         )
     }
+
+    fun hasLauncherIcon(packageName: String): Boolean {
+        val pm = context.packageManager
+        val launcherApps = context.getSystemService(LauncherApps::class.java)
+        val viaLauncherApps = runCatching {
+            launcherApps?.getActivityList(packageName, Process.myUserHandle())?.isNotEmpty() == true
+        }.getOrDefault(false)
+        if (viaLauncherApps) return true
+
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setPackage(packageName)
+        return runCatching {
+            pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL).isNotEmpty()
+        }.getOrDefault(false)
+    }
 }
 
 private fun Drawable.toScaledImageBitmap(maxSizePx: Int = 96): ImageBitmap {
