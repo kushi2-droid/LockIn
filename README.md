@@ -2,7 +2,7 @@
 
 LockIn is an offline Android screen-time reduction app built for students as a **DTI (Design Thinking and Innovation)** college project. It adds deliberate friction around distracting apps using focus timers, daily usage limits, proof-of-study checks, and a waking-years usage metric—without accounts, servers, or internet access.
 
-> **Status note:** Stage 1 (Matte Hardware theme & setup permission checklist) has been tested on the target vivo Android phone. Features marked **Planned** are in upcoming stages.
+> **Status note:** Stages 1 and 2 (Matte Hardware setup/theme, Room storage, Today/Session to-do list, and Blacklist/Whitelist app rules) have been tested on the target vivo Android phone. Features marked **Planned** are in upcoming stages.
 
 ---
 
@@ -11,7 +11,7 @@ LockIn is an offline Android screen-time reduction app built for students as a *
 | Feature | Status | Summary |
 |---|---|---|
 | Setup & permission checklist | Done | Usage Access and Display Over Other Apps required; Notifications and battery exemption optional; vivo background setup note |
-| To-do list & app rules | Planned | Today/Session task lists and per-app blacklist/whitelist stored locally in Room |
+| To-do list & app rules | Done | Today/Session task lists and per-app blacklist/whitelist stored locally in Room |
 | Focus sessions & breaks | Planned | 25 / 45 / 60 / 90 min presets, up to 20% break time, one optional allowed study app, persistent across reboot |
 | Floating timer pill | Planned | Movable overlay pill below the status bar while LockIn is in the background |
 | Foreground app detection & lock shields | Planned | `UsageStatsManager.queryEvents()` (`ACTIVITY_RESUMED`) detection, lock screens, daily limits, 10s hold emergency exit |
@@ -25,7 +25,7 @@ LockIn is an offline Android screen-time reduction app built for students as a *
 ## Tech Stack
 
 - **Language & UI:** Kotlin, Jetpack Compose (`minSdk 29` / Android 10+, application ID `com.krushi.systemd`)
-- **Local Storage:** Room (SQLite) — planned
+- **Local Storage:** Room (SQLite)
 - **Background & Locking:** Foreground `Service` (`foregroundServiceType="specialUse"`), `UsageStatsManager.queryEvents()`, `WindowManager` `TYPE_APPLICATION_OVERLAY`
 - **Offline OCR & Export:** ML Kit Text Recognition (offline), Android `MediaStore` (PNG / PDF) — planned
 - **Build System:** Gradle Kotlin DSL
