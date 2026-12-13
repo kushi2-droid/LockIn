@@ -1,0 +1,282 @@
+package com.krushi.systemd.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.krushi.systemd.ui.theme.LockInColors
+import com.krushi.systemd.ui.theme.LockInDimens
+
+@Composable
+fun MatteCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = LockInColors.Card,
+    borderColor: Color = LockInColors.Line,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = containerColor,
+        shadowElevation = LockInDimens.CardShadow,
+        border = BorderStroke(LockInDimens.HairlineBorder, borderColor)
+    ) {
+        Column(
+            modifier = Modifier.padding(LockInDimens.CardPadding),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun MattePrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    containerColor: Color = LockInColors.Orange,
+    contentColor: Color = LockInColors.Card
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = LockInDimens.CardShadow,
+            pressedElevation = 0.dp,
+            disabledElevation = 0.dp
+        ),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            disabledContainerColor = LockInColors.Line,
+            disabledContentColor = LockInColors.Muted
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = LockInDimens.PrimaryButtonHeight)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun MatteSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    containerColor: Color = LockInColors.Card,
+    borderColor: Color = LockInColors.Line,
+    contentColor: Color = LockInColors.Ink
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(LockInDimens.HairlineBorder, borderColor),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            disabledContentColor = LockInColors.Muted
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        modifier = modifier.defaultMinSize(minHeight = LockInDimens.MinTouchTarget)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun MatteDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier,
+        thickness = LockInDimens.HairlineBorder,
+        color = LockInColors.Line
+    )
+}
+
+@Composable
+fun MatteStatusTag(
+    text: String,
+    dotColor: Color,
+    modifier: Modifier = Modifier,
+    textColor: Color = LockInColors.Ink,
+    backgroundColor: Color = LockInColors.Matte,
+    borderColor: Color = LockInColors.Line
+) {
+    Row(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(backgroundColor)
+            .border(LockInDimens.HairlineBorder, borderColor, MaterialTheme.shapes.small)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(LockInDimens.StatusDotSize)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = text,
+            color = textColor,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun MatteSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pillShape = RoundedCornerShape(LockInDimens.PillRadius)
+    Box(
+        modifier = modifier
+            .defaultMinSize(
+                minWidth = LockInDimens.MinTouchTarget,
+                minHeight = LockInDimens.MinTouchTarget
+            )
+            .clickable(
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) }
+            ),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        Row(
+            modifier = Modifier
+                .width(52.dp)
+                .height(30.dp)
+                .clip(pillShape)
+                .background(if (checked) LockInColors.Orange else LockInColors.Line)
+                .padding(3.dp),
+            horizontalArrangement = if (checked) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(LockInColors.Card)
+            )
+        }
+    }
+}
+
+@Composable
+fun MatteScreenHeader(
+    title: String,
+    versionName: String,
+    isDemoMode: Boolean,
+    onVersionTap: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = LockInColors.Ink,
+                style = MaterialTheme.typography.headlineLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isDemoMode) {
+                    Box(
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .background(LockInColors.Charcoal)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "DEMO",
+                            color = LockInColors.Card,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(
+                            minWidth = LockInDimens.MinTouchTarget,
+                            minHeight = LockInDimens.MinTouchTarget
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onVersionTap
+                        ),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Text(
+                        text = "v$versionName",
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        MatteDivider()
+    }
+}

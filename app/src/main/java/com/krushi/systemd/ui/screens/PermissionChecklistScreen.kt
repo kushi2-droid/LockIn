@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -32,16 +34,21 @@ import androidx.core.app.ActivityCompat
 import com.krushi.systemd.permissions.PermissionChecker
 import com.krushi.systemd.permissions.PermissionChecklistState
 import com.krushi.systemd.ui.components.EightSegmentBar
-import com.krushi.systemd.ui.components.OneBitCard
-import com.krushi.systemd.ui.components.OneBitPrimaryButton
-import com.krushi.systemd.ui.components.OneBitSecondaryButton
-import com.krushi.systemd.ui.components.OneBitStatusBadge
-import com.krushi.systemd.ui.theme.SystemDColors
-import com.krushi.systemd.ui.theme.SystemDDimens
+import com.krushi.systemd.ui.components.MatteCard
+import com.krushi.systemd.ui.components.MatteDivider
+import com.krushi.systemd.ui.components.MattePrimaryButton
+import com.krushi.systemd.ui.components.MatteScreenHeader
+import com.krushi.systemd.ui.components.MatteSecondaryButton
+import com.krushi.systemd.ui.components.MatteStatusTag
+import com.krushi.systemd.ui.theme.LockInColors
+import com.krushi.systemd.ui.theme.LockInDimens
 
 @Composable
 fun PermissionChecklistScreen(
     state: PermissionChecklistState,
+    versionName: String,
+    isDemoMode: Boolean,
+    onVersionTap: () -> Unit,
     onRefreshPermissions: () -> Unit,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier
@@ -64,7 +71,7 @@ fun PermissionChecklistScreen(
                 )
             } ?: false
             if (!canShowRationale) {
-                actionFeedback = "Notification permission denied. Use App Settings to enable it later."
+                actionFeedback = "Notification permission denied. You can enable it later in App Info."
             }
         } else {
             actionFeedback = null
@@ -74,81 +81,72 @@ fun PermissionChecklistScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SystemDColors.BgOled)
-            .padding(horizontal = SystemDDimens.ScreenPadding)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(LockInColors.Matte)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = LockInDimens.ScreenPadding, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(LockInDimens.SectionGap)
     ) {
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Text(
-            text = "SETUP // PERMISSIONS",
-            color = SystemDColors.InkWhite,
-            style = MaterialTheme.typography.headlineLarge
+        MatteScreenHeader(
+            title = "LOCKIN",
+            versionName = versionName,
+            isDemoMode = isDemoMode,
+            onVersionTap = onVersionTap
         )
 
         Text(
-            text = "Grant Usage Access and Display Over Other Apps to continue. Notifications and battery exemption are optional and can be enabled later.",
-            color = SystemDColors.MutedGrey,
-            style = MaterialTheme.typography.bodyMedium
+            text = "Grant Usage Access and Display Over Other Apps to continue. Notifications and battery exemption can be skipped and granted later.",
+            color = LockInColors.Ink,
+            style = MaterialTheme.typography.bodyLarge
         )
 
-        OneBitCard(
-            borderColor = if (state.canContinue) SystemDColors.AcidLime else SystemDColors.InkWhite
-        ) {
+        MatteCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "REQUIRED: ${state.requiredGrantedCount}/${PermissionChecklistState.REQUIRED_TOTAL}",
-                    color = SystemDColors.InkWhite,
-                    style = MaterialTheme.typography.labelLarge
+                    text = "REQUIRED ${state.requiredGrantedCount}/${PermissionChecklistState.REQUIRED_TOTAL}",
+                    color = LockInColors.Ink,
+                    style = MaterialTheme.typography.labelMedium
                 )
                 Text(
-                    text = "OPTIONAL: ${state.optionalGrantedCount}/${PermissionChecklistState.OPTIONAL_TOTAL}",
-                    color = SystemDColors.MutedGrey,
-                    style = MaterialTheme.typography.labelMedium
+                    text = "OPTIONAL ${state.optionalGrantedCount}/${PermissionChecklistState.OPTIONAL_TOTAL}",
+                    color = LockInColors.Muted,
+                    style = MaterialTheme.typography.labelSmall
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
             EightSegmentBar(
                 elapsed = state.requiredGrantedCount.toLong(),
                 total = PermissionChecklistState.REQUIRED_TOTAL.toLong(),
-                fillColor = if (state.canContinue) SystemDColors.AcidLime else SystemDColors.InkWhite,
-                borderColor = if (state.canContinue) SystemDColors.AcidLime else SystemDColors.InkWhite
+                filledColor = if (state.canContinue) LockInColors.Green else LockInColors.Orange
             )
         }
 
         // Honest friction notice per SKILL.md
-        OneBitCard(borderColor = SystemDColors.SubtleGrey) {
+        MatteCard {
             Text(
                 text = "FRICTION, NOT A SECURITY LOCK",
-                color = SystemDColors.InkWhite,
-                style = MaterialTheme.typography.labelLarge
+                color = LockInColors.Ink,
+                style = MaterialTheme.typography.titleMedium
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "LockIn runs offline on your phone and adds deliberate friction to distracting apps. You can still force-stop or uninstall it anytime. SMS and Camera are not requested here — only when you turn on parent alerts or capture proof.",
-                color = SystemDColors.MutedGrey,
+                text = "LockIn runs offline on your phone to add friction around distracting apps. You can still force-stop or uninstall it anytime. SMS and Camera are not requested here — only when you turn on parent alerts or capture proof.",
+                color = LockInColors.Muted,
                 style = MaterialTheme.typography.bodySmall
             )
         }
 
-        Text(
-            text = "REQUIRED TO CONTINUE",
-            color = SystemDColors.InkWhite,
-            style = MaterialTheme.typography.labelLarge
-        )
-
         PermissionRowCard(
             title = "USAGE ACCESS",
-            description = "Detects when a blocked app opens in the foreground and measures daily screen time.",
-            isGranted = state.usageAccessGranted,
+            description = "Detects when a blocked app opens in front and measures daily screen time.",
             isRequired = true,
-            actionLabel = if (state.usageAccessGranted) "SETTINGS" else "GRANT",
-            onAction = {
+            isGranted = state.usageAccessGranted,
+            onAllow = {
                 actionFeedback = null
                 if (!PermissionChecker.openUsageAccessSettings(context)) {
                     actionFeedback = "Could not open Usage Access settings on this device."
@@ -159,10 +157,9 @@ fun PermissionChecklistScreen(
         PermissionRowCard(
             title = "DISPLAY OVER OTHER APPS",
             description = "Shows the full-screen lock shield and the movable floating timer pill.",
-            isGranted = state.overlayGranted,
             isRequired = true,
-            actionLabel = if (state.overlayGranted) "SETTINGS" else "GRANT",
-            onAction = {
+            isGranted = state.overlayGranted,
+            onAllow = {
                 actionFeedback = null
                 if (!PermissionChecker.openOverlaySettings(context)) {
                     actionFeedback = "Could not open overlay settings on this device."
@@ -170,21 +167,12 @@ fun PermissionChecklistScreen(
             }
         )
 
-        Spacer(modifier = Modifier.height(2.dp))
-
-        Text(
-            text = "OPTIONAL (CAN SKIP FOR NOW)",
-            color = SystemDColors.MutedGrey,
-            style = MaterialTheme.typography.labelLarge
-        )
-
         PermissionRowCard(
             title = "NOTIFICATIONS",
             description = "Keeps the foreground focus timer notification visible while a session runs.",
-            isGranted = state.notificationsGranted,
             isRequired = false,
-            actionLabel = if (state.notificationsGranted) "SETTINGS" else "ALLOW",
-            onAction = {
+            isGranted = state.notificationsGranted,
+            onAllow = {
                 actionFeedback = null
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.notificationsGranted) {
                     val shouldRationale = activity?.let {
@@ -207,10 +195,9 @@ fun PermissionChecklistScreen(
         PermissionRowCard(
             title = "BATTERY EXEMPTION",
             description = "Helps keep the focus timer running reliably when the screen is off.",
-            isGranted = state.batteryExemptionGranted,
             isRequired = false,
-            actionLabel = if (state.batteryExemptionGranted) "SETTINGS" else "ALLOW",
-            onAction = {
+            isGranted = state.batteryExemptionGranted,
+            onAllow = {
                 actionFeedback = null
                 if (!PermissionChecker.openBatteryOptimizationSettings(context)) {
                     actionFeedback = "Could not open battery optimization settings on this device."
@@ -218,36 +205,35 @@ fun PermissionChecklistScreen(
             }
         )
 
-        // Short vivo background help card without guessing OEM menu names
+        // Short vivo help card without guessing OEM menu names
         val isVivo = remember { PermissionChecker.isVivoDevice() }
-        OneBitCard(borderColor = SystemDColors.SubtleGrey) {
+        MatteCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "VIVO BACKGROUND NOTE",
-                    color = SystemDColors.InkWhite,
-                    style = MaterialTheme.typography.labelLarge
+                    text = "VIVO BACKGROUND HELP",
+                    color = LockInColors.Ink,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
                 )
                 if (isVivo) {
-                    OneBitStatusBadge(
-                        text = "VIVO DETECTED",
-                        backgroundColor = SystemDColors.BgOled,
-                        contentColor = SystemDColors.AcidLime,
-                        borderColor = SystemDColors.AcidLime
+                    MatteStatusTag(
+                        text = "VIVO PHONE",
+                        dotColor = LockInColors.Orange
                     )
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "vivo phones have extra controls for auto-start and background battery use outside Android's standard battery prompt. Check those settings directly on your phone for LockIn so background timers are not stopped.",
-                color = SystemDColors.MutedGrey,
+                text = "vivo phones have extra controls for auto-start and background battery use outside Android's standard battery prompt. Please check those menus directly on your phone for LockIn so background timers are not stopped.",
+                color = LockInColors.Muted,
                 style = MaterialTheme.typography.bodySmall
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            OneBitSecondaryButton(
+            Spacer(modifier = Modifier.height(12.dp))
+            MatteSecondaryButton(
                 text = "OPEN APP INFO",
                 onClick = {
                     actionFeedback = null
@@ -260,20 +246,22 @@ fun PermissionChecklistScreen(
         }
 
         if (actionFeedback != null) {
-            Text(
-                text = actionFeedback.orEmpty(),
-                color = SystemDColors.HazardRed,
-                style = MaterialTheme.typography.bodySmall
-            )
+            MatteCard(borderColor = LockInColors.Red) {
+                Text(
+                    text = actionFeedback.orEmpty(),
+                    color = LockInColors.Red,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
 
-        OneBitPrimaryButton(
-            text = if (state.canContinue) "CONTINUE" else "GRANT REQUIRED PERMISSIONS",
+        MattePrimaryButton(
+            text = "CONTINUE",
             enabled = state.canContinue,
             onClick = onContinue
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -281,14 +269,11 @@ fun PermissionChecklistScreen(
 private fun PermissionRowCard(
     title: String,
     description: String,
-    isGranted: Boolean,
     isRequired: Boolean,
-    actionLabel: String,
-    onAction: () -> Unit
+    isGranted: Boolean,
+    onAllow: () -> Unit
 ) {
-    OneBitCard(
-        borderColor = if (isGranted) SystemDColors.AcidLime else SystemDColors.InkWhite
-    ) {
+    MatteCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -296,47 +281,44 @@ private fun PermissionRowCard(
         ) {
             Text(
                 text = title,
-                color = SystemDColors.InkWhite,
+                color = LockInColors.Ink,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f)
             )
-            when {
-                isGranted -> OneBitStatusBadge(
-                    text = "GRANTED",
-                    backgroundColor = SystemDColors.AcidLime,
-                    contentColor = SystemDColors.BgOled
-                )
-                isRequired -> OneBitStatusBadge(
-                    text = "REQUIRED",
-                    backgroundColor = SystemDColors.BgOled,
-                    contentColor = SystemDColors.InkWhite,
-                    borderColor = SystemDColors.InkWhite
-                )
-                else -> OneBitStatusBadge(
-                    text = "OPTIONAL",
-                    backgroundColor = SystemDColors.BgOled,
-                    contentColor = SystemDColors.MutedGrey,
-                    borderColor = SystemDColors.SubtleGrey
-                )
-            }
+            MatteStatusTag(
+                text = if (isRequired) "REQUIRED" else "OPTIONAL",
+                dotColor = if (isRequired) LockInColors.Ink else LockInColors.Muted,
+                textColor = if (isRequired) LockInColors.Ink else LockInColors.Muted
+            )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = description,
-            color = SystemDColors.MutedGrey,
+            color = LockInColors.Muted,
             style = MaterialTheme.typography.bodySmall
         )
 
         Spacer(modifier = Modifier.height(12.dp))
+        MatteDivider()
+        Spacer(modifier = Modifier.height(12.dp))
 
-        OneBitSecondaryButton(
-            text = actionLabel,
-            onClick = onAction,
-            borderColor = if (isGranted) SystemDColors.SubtleGrey else SystemDColors.InkWhite,
-            contentColor = if (isGranted) SystemDColors.MutedGrey else SystemDColors.InkWhite,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MatteStatusTag(
+                text = if (isGranted) "GRANTED" else "NOT SET",
+                dotColor = if (isGranted) LockInColors.Green else LockInColors.Line,
+                textColor = if (isGranted) LockInColors.Ink else LockInColors.Muted,
+                backgroundColor = LockInColors.Card
+            )
+            MatteSecondaryButton(
+                text = if (isGranted) "SETTINGS" else "ALLOW",
+                onClick = onAllow
+            )
+        }
     }
 }

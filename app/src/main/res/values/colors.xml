@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="oled_black">#FF000000</color>
-    <color name="ink_white">#FFFFFFFF</color>
-    <color name="acid_lime">#FFC6FF00</color>
-    <color name="hazard_red">#FFFF3B30</color>
+    <color name="matte_bg">#FFEDEDE8</color>
 </resources>

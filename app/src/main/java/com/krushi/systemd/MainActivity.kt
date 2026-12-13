@@ -6,11 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,27 +21,25 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.permissions.PermissionChecker
-import com.krushi.systemd.ui.components.OneBitStatusBadge
-import com.krushi.systemd.ui.components.SystemDTopBar
 import com.krushi.systemd.ui.screens.PermissionChecklistScreen
 import com.krushi.systemd.ui.screens.StageOneShellScreen
-import com.krushi.systemd.ui.theme.SystemDColors
-import com.krushi.systemd.ui.theme.SystemDTheme
+import com.krushi.systemd.ui.theme.LockInColors
+import com.krushi.systemd.ui.theme.LockInTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            SystemDTheme {
-                SystemDStageOneRoot()
+            LockInTheme {
+                LockInStageOneRoot()
             }
         }
     }
 }
 
 @Composable
-private fun SystemDStageOneRoot() {
+private fun LockInStageOneRoot() {
     val context = LocalContext.current
     var permissionState by remember {
         mutableStateOf(PermissionChecker.inspect(context))
@@ -59,6 +54,16 @@ private fun SystemDStageOneRoot() {
         permissionState = PermissionChecker.inspect(context)
     }
 
+    val onVersionTap = {
+        val nextCount = versionTapCount + 1
+        if (nextCount >= SystemDConfig.DEMO_TAP_COUNT) {
+            demoMode = !demoMode
+            versionTapCount = 0
+        } else {
+            versionTapCount = nextCount
+        }
+    }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         refreshPermissions()
     }
@@ -67,63 +72,36 @@ private fun SystemDStageOneRoot() {
         showChecklist = false
     }
 
-    Scaffold(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SystemDColors.BgOled),
-        containerColor = SystemDColors.BgOled,
-        topBar = {
-            SystemDTopBar(
+            .background(LockInColors.Matte)
+    ) {
+        if (showChecklist) {
+            PermissionChecklistScreen(
+                state = permissionState,
                 versionName = BuildConfig.VERSION_NAME,
                 isDemoMode = demoMode,
-                onVersionTap = {
-                    val nextCount = versionTapCount + 1
-                    if (nextCount >= SystemDConfig.DEMO_TAP_COUNT) {
-                        demoMode = !demoMode
-                        versionTapCount = 0
-                    } else {
-                        versionTapCount = nextCount
-                    }
-                },
-                modifier = Modifier.statusBarsPadding(),
-                rightSlot = {
-                    if (!showChecklist && !permissionState.canContinue) {
-                        OneBitStatusBadge(
-                            text = "SETUP NEEDED",
-                            backgroundColor = SystemDColors.HazardRed,
-                            contentColor = SystemDColors.InkWhite
-                        )
+                onVersionTap = onVersionTap,
+                onRefreshPermissions = refreshPermissions,
+                onContinue = {
+                    refreshPermissions()
+                    if (permissionState.canContinue) {
+                        showChecklist = false
                     }
                 }
             )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(SystemDColors.BgOled)
-                .padding(innerPadding)
-        ) {
-            if (showChecklist) {
-                PermissionChecklistScreen(
-                    state = permissionState,
-                    onRefreshPermissions = refreshPermissions,
-                    onContinue = {
-                        refreshPermissions()
-                        if (permissionState.canContinue) {
-                            showChecklist = false
-                        }
-                    }
-                )
-            } else {
-                StageOneShellScreen(
-                    permissionState = permissionState,
-                    onOpenPermissions = {
-                        refreshPermissions()
-                        showChecklist = true
-                    }
-                )
-            }
+        } else {
+            StageOneShellScreen(
+                permissionState = permissionState,
+                versionName = BuildConfig.VERSION_NAME,
+                isDemoMode = demoMode,
+                onVersionTap = onVersionTap,
+                onOpenPermissions = {
+                    refreshPermissions()
+                    showChecklist = true
+                }
+            )
         }
     }
 }
