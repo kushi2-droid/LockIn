@@ -12,6 +12,8 @@ sealed interface ProofButtonState {
 
 data class FocusTimerSnapshot(
     val isOnBreak: Boolean,
+    val isStrictMode: Boolean = false,
+    val isPaused: Boolean = false,
     val presetMinutes: Int,
     val totalFocusDurationMs: Long,
     val focusRemainingMs: Long,
@@ -71,7 +73,8 @@ object FocusSessionMath {
         demoMode: Boolean,
         nowEpochMs: Long,
         nowElapsedMs: Long,
-        currentBootCount: Int
+        currentBootCount: Int,
+        isStrictMode: Boolean = false
     ): TimerStateEntity {
         val totalFocusMs = SystemDConfig.sessionDurationMs(presetMinutes, demoMode)
         val perBreakMs = SystemDConfig.breakDurationMs(
@@ -98,8 +101,71 @@ object FocusSessionMath {
             breakDurationMs = perBreakMs,
             savedBootCount = currentBootCount,
             allowedStudyAppPackage = allowedStudyAppPackage,
-            allowedStudyAppLabel = allowedStudyAppLabel
+            allowedStudyAppLabel = allowedStudyAppLabel,
+            isStrictMode = isStrictMode,
+            isPaused = false
         )
+    }
+
+    fun pauseFocus(
+        state: TimerStateEntity,
+        nowEpochMs: Long,
+        nowElapsedMs: Long,
+        currentBootCount: Int
+    ): Pair<TimerStateEntity, FocusEvaluation> {
+        val eval = evaluate(state, nowEpochMs, nowElapsedMs, currentBootCount)
+        if (eval !is FocusEvaluation.Running) return state to eval
+        val activeState = eval.normalizedState ?: state
+        val snap = eval.snapshot
+        // Strict mode and break intervals cannot be paused.
+        if (activeState.isStrictMode || snap.isOnBreak || snap.isPaused) {
+            return activeState to eval
+        }
+        val focusRemaining = snap.focusRemainingMs
+        if (focusRemaining <= 0L) {
+            return activeState to FocusEvaluation.Completed(
+                startedAtEpochMs = activeState.sessionStartEpochMs,
+                scheduledEndEpochMs = activeState.sessionEndEpochMs,
+                focusedDurationMs = snap.totalFocusDurationMs
+            )
+        }
+        val pausedState = activeState.copy(
+            isPaused = true,
+            pausedFocusRemainingMs = focusRemaining,
+            sessionEndEpochMs = 0L,
+            sessionEndElapsedRealtimeMs = 0L,
+            savedBootCount = currentBootCount
+        )
+        return pausedState to evaluate(pausedState, nowEpochMs, nowElapsedMs, currentBootCount)
+    }
+
+    fun resumeFocus(
+        state: TimerStateEntity,
+        nowEpochMs: Long,
+        nowElapsedMs: Long,
+        currentBootCount: Int
+    ): Pair<TimerStateEntity, FocusEvaluation> {
+        val eval = evaluate(state, nowEpochMs, nowElapsedMs, currentBootCount)
+        if (eval !is FocusEvaluation.Running) return state to eval
+        val activeState = eval.normalizedState ?: state
+        if (!activeState.isPaused || activeState.isOnBreak) return activeState to eval
+
+        val resumeFocusRemaining = activeState.pausedFocusRemainingMs.coerceAtLeast(0L)
+        if (resumeFocusRemaining <= 0L) {
+            return activeState to FocusEvaluation.Completed(
+                startedAtEpochMs = activeState.sessionStartEpochMs,
+                scheduledEndEpochMs = nowEpochMs,
+                focusedDurationMs = activeState.totalFocusDurationMs
+            )
+        }
+        val resumedState = activeState.copy(
+            isPaused = false,
+            pausedFocusRemainingMs = 0L,
+            sessionEndEpochMs = nowEpochMs + resumeFocusRemaining,
+            sessionEndElapsedRealtimeMs = nowElapsedMs + resumeFocusRemaining,
+            savedBootCount = currentBootCount
+        )
+        return resumedState to evaluate(resumedState, nowEpochMs, nowElapsedMs, currentBootCount)
     }
 
     fun startBreak(
@@ -112,7 +178,7 @@ object FocusSessionMath {
         if (eval !is FocusEvaluation.Running) return state to eval
         val activeState = eval.normalizedState ?: state
         val snap = eval.snapshot
-        if (snap.isOnBreak || snap.breaksRemaining <= 0 || snap.breakDurationMs <= 0L) {
+        if (snap.isPaused || snap.isOnBreak || snap.breaksRemaining <= 0 || snap.breakDurationMs <= 0L) {
             return activeState to eval
         }
         val focusRemaining = snap.focusRemainingMs
@@ -191,7 +257,9 @@ object FocusSessionMath {
             breakDurationMs = 0L,
             savedBootCount = -1,
             allowedStudyAppPackage = null,
-            allowedStudyAppLabel = null
+            allowedStudyAppLabel = null,
+            isStrictMode = false,
+            isPaused = false
         )
 
     fun evaluate(
@@ -208,6 +276,39 @@ object FocusSessionMath {
         val rebooted = state.savedBootCount >= 0 &&
             currentBootCount >= 0 &&
             state.savedBootCount != currentBootCount
+
+        if (state.isPaused && !state.isStrictMode && !state.isOnBreak) {
+            val pausedRemaining = state.pausedFocusRemainingMs.coerceIn(0L, totalFocusMs)
+            if (pausedRemaining <= 0L) {
+                return FocusEvaluation.Completed(
+                    startedAtEpochMs = state.sessionStartEpochMs,
+                    scheduledEndEpochMs = nowEpochMs,
+                    focusedDurationMs = totalFocusMs
+                )
+            }
+            val focusedElapsed = (totalFocusMs - pausedRemaining).coerceIn(0L, totalFocusMs)
+            val normalized = if (rebooted) state.copy(savedBootCount = currentBootCount) else null
+            return FocusEvaluation.Running(
+                snapshot = FocusTimerSnapshot(
+                    isOnBreak = false,
+                    isStrictMode = false,
+                    isPaused = true,
+                    presetMinutes = state.presetMinutes,
+                    totalFocusDurationMs = totalFocusMs,
+                    focusRemainingMs = pausedRemaining,
+                    focusedElapsedMs = focusedElapsed,
+                    breakRemainingMs = 0L,
+                    breaksRemaining = state.breaksRemaining,
+                    breakDurationMs = state.breakDurationMs,
+                    demoModeAtStart = state.demoModeAtStart,
+                    allowedStudyAppPackage = state.allowedStudyAppPackage,
+                    allowedStudyAppLabel = state.allowedStudyAppLabel,
+                    nextTransitionEpochMs = 0L,
+                    nextTransitionElapsedMs = 0L
+                ),
+                normalizedState = normalized
+            )
+        }
 
         if (!state.isOnBreak) {
             val rawRemaining = if (rebooted) {
@@ -240,6 +341,8 @@ object FocusSessionMath {
             return FocusEvaluation.Running(
                 snapshot = FocusTimerSnapshot(
                     isOnBreak = false,
+                    isStrictMode = state.isStrictMode,
+                    isPaused = false,
                     presetMinutes = state.presetMinutes,
                     totalFocusDurationMs = totalFocusMs,
                     focusRemainingMs = focusRemaining,
@@ -288,6 +391,8 @@ object FocusSessionMath {
             return FocusEvaluation.Running(
                 snapshot = FocusTimerSnapshot(
                     isOnBreak = true,
+                    isStrictMode = state.isStrictMode,
+                    isPaused = false,
                     presetMinutes = state.presetMinutes,
                     totalFocusDurationMs = totalFocusMs,
                     focusRemainingMs = pausedFocusRemaining,
@@ -340,6 +445,8 @@ object FocusSessionMath {
         return FocusEvaluation.Running(
             snapshot = FocusTimerSnapshot(
                 isOnBreak = false,
+                isStrictMode = state.isStrictMode,
+                isPaused = false,
                 presetMinutes = state.presetMinutes,
                 totalFocusDurationMs = totalFocusMs,
                 focusRemainingMs = focusRemaining,

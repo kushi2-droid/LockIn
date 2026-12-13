@@ -104,7 +104,7 @@ class Stage3InstrumentedTest {
         v1Helper.close()
 
         val migrated = Room.databaseBuilder(context, LockInDatabase::class.java, dbName)
-            .addMigrations(LockInDatabase.MIGRATION_1_2)
+            .addMigrations(LockInDatabase.MIGRATION_1_2, LockInDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -171,8 +171,50 @@ class Stage3InstrumentedTest {
             assertEquals(expectedScheduledEnd, logs[0].endedAtEpochMs)
             assertEquals(25 * 60_000L, logs[0].focusedDurationMs)
 
-            // Rules unlock after completion
+            // Rules unlock after completion and completion timing is stored
             assertTrue(repo.setRuleMode(RuleMode.WHITELIST))
+            val completedState = repo.getTimerState()
+            assertEquals(expectedScheduledEnd, completedState.lastCompletedScheduledEpochMs)
+            assertEquals(expectedScheduledEnd + 4 * 60_000L, completedState.lastCompletedActualEpochMs)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun strictAndNormalModesEnforcePauseRulesInRepository() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, LockInDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val clock = FakeDeviceClock()
+        val repo = LockInRepository(db, clock) { "2026-12-13" }
+
+        try {
+            repo.ensureDefaults()
+
+            // Normal mode supports pause & resume
+            repo.startFocusSession(25, 0, 0, null, null, isStrictMode = false)
+            clock.epochMs += 60_000L
+            clock.elapsedMs += 60_000L
+            val paused = repo.pauseFocus() as FocusEvaluation.Running
+            assertTrue(paused.snapshot.isPaused)
+            assertFalse(paused.snapshot.isStrictMode)
+            assertEquals(24 * 60_000L, paused.snapshot.focusRemainingMs)
+
+            clock.epochMs += 180_000L
+            clock.elapsedMs += 180_000L
+            val resumed = repo.resumeFocus() as FocusEvaluation.Running
+            assertFalse(resumed.snapshot.isPaused)
+            assertEquals(24 * 60_000L, resumed.snapshot.focusRemainingMs)
+
+            // Strict mode cannot pause
+            repo.startFocusSession(25, 0, 0, null, null, isStrictMode = true)
+            clock.epochMs += 60_000L
+            clock.elapsedMs += 60_000L
+            val afterStrictPause = repo.pauseFocus() as FocusEvaluation.Running
+            assertTrue(afterStrictPause.snapshot.isStrictMode)
+            assertFalse(afterStrictPause.snapshot.isPaused)
         } finally {
             db.close()
         }

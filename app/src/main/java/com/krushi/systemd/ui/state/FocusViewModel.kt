@@ -99,7 +99,7 @@ class FocusViewModel(
                     break
                 } else {
                     emit(eval)
-                    if (eval !is FocusEvaluation.Running) break
+                    if (eval !is FocusEvaluation.Running || eval.snapshot.isPaused) break
                     val remaining = eval.snapshot.displayRemainingMs.coerceAtLeast(1L)
                     val mod = remaining % 1_000L
                     val waitMs = ((if (mod == 0L) 1_000L else mod) + 25L).coerceAtMost(remaining + 25L)
@@ -250,7 +250,7 @@ class FocusViewModel(
         }
     }
 
-    fun startSession() {
+    fun startSession(isStrictMode: Boolean) {
         val draft = setupDraftFlow.value
         viewModelScope.launch {
             repository.startFocusSession(
@@ -258,12 +258,35 @@ class FocusViewModel(
                 breakCount = draft.breakCount,
                 breakMinutesEach = draft.breakMinutesEach,
                 allowedStudyAppPackage = draft.allowedStudyAppPackage,
-                allowedStudyAppLabel = draft.allowedStudyAppLabel
+                allowedStudyAppLabel = draft.allowedStudyAppLabel,
+                isStrictMode = isStrictMode
             )
             isSetupOpenFlow.value = false
             FocusTimerCoordinator.syncAndRecover(
                 context = appContext,
-                sourceTag = "StartSession",
+                sourceTag = if (isStrictMode) "SESSION_START_STRICT" else "SESSION_START_NORMAL",
+                allowServiceStart = true
+            )
+        }
+    }
+
+    fun pauseFocus() {
+        viewModelScope.launch {
+            repository.pauseFocus()
+            FocusTimerCoordinator.syncAndRecover(
+                context = appContext,
+                sourceTag = "SESSION_PAUSE",
+                allowServiceStart = true
+            )
+        }
+    }
+
+    fun resumeFocus() {
+        viewModelScope.launch {
+            repository.resumeFocus()
+            FocusTimerCoordinator.syncAndRecover(
+                context = appContext,
+                sourceTag = "SESSION_RESUME",
                 allowServiceStart = true
             )
         }
@@ -274,7 +297,7 @@ class FocusViewModel(
             repository.startBreak()
             FocusTimerCoordinator.syncAndRecover(
                 context = appContext,
-                sourceTag = "UseBreak",
+                sourceTag = "BREAK_START",
                 allowServiceStart = true
             )
         }
@@ -285,7 +308,7 @@ class FocusViewModel(
             repository.endBreakEarly()
             FocusTimerCoordinator.syncAndRecover(
                 context = appContext,
-                sourceTag = "EndBreakEarly",
+                sourceTag = "BREAK_END_EARLY",
                 allowServiceStart = true
             )
         }

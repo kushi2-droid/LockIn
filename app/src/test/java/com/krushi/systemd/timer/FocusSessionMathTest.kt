@@ -2,8 +2,13 @@ package com.krushi.systemd.timer
 
 import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.data.local.entity.TimerStateEntity
+import com.krushi.systemd.ui.theme.LockInColors
+import com.krushi.systemd.ui.theme.PillTimePeriod
+import com.krushi.systemd.ui.theme.floatingPillPaletteForHour
+import com.krushi.systemd.ui.theme.pillTimePeriodForHour
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -212,5 +217,113 @@ class FocusSessionMathTest {
         assertTrue(demo25Break <= SystemDConfig.maxTotalBreakMs(SystemDConfig.DEMO_SHORT_PRESET_MS))
         val demo45Break = SystemDConfig.breakDurationMs(45, 2, 4, demoMode = true)
         assertTrue(demo45Break * 2 <= SystemDConfig.maxTotalBreakMs(SystemDConfig.DEMO_LONG_PRESET_MS))
+    }
+
+    @Test
+    fun normalModePausesAndResumesWithoutLosingFocusElapsedTime() {
+        val startEpoch = 2_000_000L
+        val startElapsed = 10_000L
+        val started = FocusSessionMath.createStartedState(
+            existing = TimerStateEntity(),
+            presetMinutes = 25,
+            breakCount = 0,
+            breakMinutesEach = 0,
+            allowedStudyAppPackage = null,
+            allowedStudyAppLabel = null,
+            demoMode = false,
+            nowEpochMs = startEpoch,
+            nowElapsedMs = startElapsed,
+            currentBootCount = 2,
+            isStrictMode = false
+        )
+
+        // Focus for 5 minutes -> 20 minutes left, pause at +5m
+        val (pausedState, pausedEval) = FocusSessionMath.pauseFocus(
+            state = started,
+            nowEpochMs = startEpoch + 5 * 60_000L,
+            nowElapsedMs = startElapsed + 5 * 60_000L,
+            currentBootCount = 2
+        )
+        val pausedSnap = (pausedEval as FocusEvaluation.Running).snapshot
+        assertTrue(pausedSnap.isPaused)
+        assertFalse(pausedSnap.isStrictMode)
+        assertEquals(20 * 60_000L, pausedSnap.focusRemainingMs)
+        assertEquals(5 * 60_000L, pausedSnap.focusedElapsedMs)
+        assertEquals(0L, pausedSnap.nextTransitionElapsedMs)
+
+        // Wall clock and elapsed advance by 12m while paused: remaining must remain frozen at 20m
+        val stillPaused = FocusSessionMath.evaluate(
+            state = pausedState,
+            nowEpochMs = startEpoch + 17 * 60_000L,
+            nowElapsedMs = startElapsed + 17 * 60_000L,
+            currentBootCount = 2
+        ) as FocusEvaluation.Running
+        assertTrue(stillPaused.snapshot.isPaused)
+        assertEquals(20 * 60_000L, stillPaused.snapshot.focusRemainingMs)
+
+        // Resume -> new scheduled end is resume + 20m
+        val resumeEpoch = startEpoch + 17 * 60_000L
+        val resumeElapsed = startElapsed + 17 * 60_000L
+        val (_, resumedEval) = FocusSessionMath.resumeFocus(
+            state = pausedState,
+            nowEpochMs = resumeEpoch,
+            nowElapsedMs = resumeElapsed,
+            currentBootCount = 2
+        )
+        val resumedSnap = (resumedEval as FocusEvaluation.Running).snapshot
+        assertFalse(resumedSnap.isPaused)
+        assertEquals(20 * 60_000L, resumedSnap.focusRemainingMs)
+        assertEquals(resumeEpoch + 20 * 60_000L, resumedSnap.nextTransitionEpochMs)
+        assertEquals(resumeElapsed + 20 * 60_000L, resumedSnap.nextTransitionElapsedMs)
+    }
+
+    @Test
+    fun strictModeRejectsPauseAttempts() {
+        val startEpoch = 5_000_000L
+        val startElapsed = 20_000L
+        val strictState = FocusSessionMath.createStartedState(
+            existing = TimerStateEntity(),
+            presetMinutes = 45,
+            breakCount = 1,
+            breakMinutesEach = 5,
+            allowedStudyAppPackage = null,
+            allowedStudyAppLabel = null,
+            demoMode = false,
+            nowEpochMs = startEpoch,
+            nowElapsedMs = startElapsed,
+            currentBootCount = 4,
+            isStrictMode = true
+        )
+
+        val (afterAttemptState, eval) = FocusSessionMath.pauseFocus(
+            state = strictState,
+            nowEpochMs = startEpoch + 120_000L,
+            nowElapsedMs = startElapsed + 120_000L,
+            currentBootCount = 4
+        )
+        val snap = (eval as FocusEvaluation.Running).snapshot
+        assertTrue(snap.isStrictMode)
+        assertFalse(snap.isPaused)
+        assertFalse(afterAttemptState.isPaused)
+        assertEquals(43 * 60_000L, snap.focusRemainingMs)
+    }
+
+    @Test
+    fun floatingPillAdaptsDistinctPalettesForMorningAfternoonEvening() {
+        assertEquals(PillTimePeriod.MORNING, pillTimePeriodForHour(8))
+        assertEquals(PillTimePeriod.AFTERNOON, pillTimePeriodForHour(14))
+        assertEquals(PillTimePeriod.EVENING, pillTimePeriodForHour(21))
+        assertEquals(PillTimePeriod.EVENING, pillTimePeriodForHour(2))
+
+        val morning = floatingPillPaletteForHour(8)
+        val afternoon = floatingPillPaletteForHour(14)
+        val evening = floatingPillPaletteForHour(21)
+
+        assertEquals(LockInColors.Card, morning.container)
+        assertEquals(LockInColors.AfternoonStone, afternoon.container)
+        assertEquals(LockInColors.Charcoal, evening.container)
+        assertNotEquals(morning.container, afternoon.container)
+        assertNotEquals(afternoon.container, evening.container)
+        assertNotEquals(morning.container, evening.container)
     }
 }

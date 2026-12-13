@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -43,13 +44,17 @@ import com.krushi.systemd.timer.FocusTimerSnapshot
 import com.krushi.systemd.ui.components.EightSegmentBar
 import com.krushi.systemd.ui.theme.LockInColors
 import com.krushi.systemd.ui.theme.LockInDimens
+import com.krushi.systemd.ui.theme.LockInPillTimerTextStyle
+import com.krushi.systemd.ui.theme.floatingPillPaletteForHour
+import java.time.LocalTime
 
 @Composable
 fun FloatingPillView(
     snapshot: FocusTimerSnapshot,
     onTap: () -> Unit,
     onDragX: (Float) -> Unit,
-    onDragEnd: () -> Unit
+    onDragEnd: () -> Unit,
+    hourOfDay: Int? = null
 ) {
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnDragX by rememberUpdatedState(onDragX)
@@ -116,7 +121,9 @@ fun FloatingPillView(
         }
     }
 
-    if (snapshot.isOnBreak) {
+    if (snapshot.isOnBreak || snapshot.isPaused) {
+        val statusLabel = if (snapshot.isOnBreak) "BREAK" else "PAUSED"
+        val dotColor = if (snapshot.isOnBreak) LockInColors.Green else LockInColors.Muted
         Row(
             modifier = Modifier
                 .width(width)
@@ -133,24 +140,32 @@ fun FloatingPillView(
                 modifier = Modifier
                     .size(LockInDimens.StatusDotSize)
                     .clip(CircleShape)
-                    .background(LockInColors.Green)
+                    .background(dotColor)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "BREAK ${FocusSessionMath.formatMmSs(snapshot.breakRemainingMs)}",
+                text = "$statusLabel ",
                 color = LockInColors.Ink,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1
             )
+            Text(
+                text = FocusSessionMath.formatMmSs(snapshot.displayRemainingMs),
+                color = LockInColors.Ink,
+                style = LockInPillTimerTextStyle,
+                maxLines = 1
+            )
         }
     } else {
+        val effectiveHour = hourOfDay ?: LocalTime.now().hour
+        val palette = floatingPillPaletteForHour(effectiveHour)
         Column(
             modifier = Modifier
                 .width(width)
                 .height(LockInDimens.PillHeight)
                 .clip(pillShape)
-                .background(LockInColors.Charcoal)
-                .border(LockInDimens.HairlineBorder, LockInColors.PillBezel, pillShape)
+                .background(palette.container)
+                .border(LockInDimens.HairlineBorder, palette.border, pillShape)
                 .then(gestureModifier)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.SpaceBetween,
@@ -165,15 +180,18 @@ fun FloatingPillView(
                     modifier = Modifier
                         .size(LockInDimens.StatusDotSize)
                         .clip(CircleShape)
-                        .background(LockInColors.Orange)
+                        .background(palette.dot)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                ShieldGlyph(modifier = Modifier.size(13.dp))
+                ShieldGlyph(
+                    color = palette.content,
+                    modifier = Modifier.size(13.dp)
+                )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = FocusSessionMath.formatMmSs(snapshot.focusRemainingMs),
-                    color = LockInColors.Card,
-                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.content,
+                    style = LockInPillTimerTextStyle,
                     maxLines = 1
                 )
             }
@@ -182,17 +200,20 @@ fun FloatingPillView(
                 elapsed = snapshot.focusedElapsedMs,
                 total = snapshot.totalFocusDurationMs,
                 height = 10.dp,
-                filledColor = LockInColors.Orange,
-                emptyColor = LockInColors.PillBezel,
-                trayColor = LockInColors.Charcoal,
-                borderColor = LockInColors.PillBezel
+                filledColor = palette.filledBar,
+                emptyColor = palette.emptyBar,
+                trayColor = palette.barTray,
+                borderColor = palette.barBorder
             )
         }
     }
 }
 
 @Composable
-private fun ShieldGlyph(modifier: Modifier = Modifier) {
+private fun ShieldGlyph(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -207,7 +228,7 @@ private fun ShieldGlyph(modifier: Modifier = Modifier) {
         }
         drawPath(
             path = path,
-            color = LockInColors.Card,
+            color = color,
             style = Stroke(
                 width = 1.5.dp.toPx(),
                 cap = StrokeCap.Round,

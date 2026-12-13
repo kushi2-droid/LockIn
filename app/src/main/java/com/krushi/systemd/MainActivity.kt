@@ -151,6 +151,8 @@ private fun LockInRoot() {
                 onQuickTaskTitleChange = focusViewModel::onQuickTaskTitleChange,
                 onAddQuickTask = focusViewModel::addQuickTaskForSession,
                 onStartFocusSession = focusViewModel::startSession,
+                onPauseFocus = focusViewModel::pauseFocus,
+                onResumeFocus = focusViewModel::resumeFocus,
                 onUseBreak = focusViewModel::useBreak,
                 onEndBreakEarly = focusViewModel::endBreakEarly,
                 onSelectTaskTab = tasksViewModel::selectTab,

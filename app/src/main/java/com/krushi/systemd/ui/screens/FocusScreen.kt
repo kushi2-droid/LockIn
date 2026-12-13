@@ -59,6 +59,8 @@ fun FocusScreen(
     onVersionTap: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenSetup: () -> Unit,
+    onPauseFocus: () -> Unit,
+    onResumeFocus: () -> Unit,
     onUseBreak: () -> Unit,
     onEndBreakEarly: () -> Unit,
     onToggleTaskDone: (Long) -> Unit,
@@ -97,10 +99,13 @@ fun FocusScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = if (permissionState.canContinue) {
-                            "Notifications and battery exemption improve timer reliability when the screen is off."
-                        } else {
-                            "Usage Access or Display Over Other Apps is turned off. Re-grant both in Setup."
+                        text = when {
+                            !permissionState.canContinue ->
+                                "Usage Access or Display Over Other Apps is turned off. Re-grant both in Setup."
+                            !permissionState.notificationsGranted ->
+                                "Notifications are off — session-complete alerts won't appear when the screen is off."
+                            else ->
+                                "Battery exemption improves timer reliability when the screen is off."
                         },
                         color = LockInColors.Muted,
                         style = MaterialTheme.typography.bodySmall
@@ -125,6 +130,8 @@ fun FocusScreen(
                 item(key = "running_status") {
                     RunningStatusCard(
                         snapshot = snapshot,
+                        onPauseFocus = onPauseFocus,
+                        onResumeFocus = onResumeFocus,
                         onUseBreak = onUseBreak,
                         onEndBreakEarly = onEndBreakEarly
                     )
@@ -189,21 +196,23 @@ fun FocusScreen(
                     }
                 }
 
-                item(key = "proof_button") {
-                    FocusProofActionButton(
-                        proofState = snapshot.proofButtonState,
-                        onTapActive = {
-                            proofStageNote = "Proof capture and verification will be added in Stage 6."
-                        }
-                    )
-                    if (proofStageNote != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        MatteCard {
-                            Text(
-                                text = proofStageNote.orEmpty(),
-                                color = LockInColors.Muted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                if (snapshot.isStrictMode) {
+                    item(key = "proof_button") {
+                        FocusProofActionButton(
+                            proofState = snapshot.proofButtonState,
+                            onTapActive = {
+                                proofStageNote = "Proof capture and verification will be added in Stage 6."
+                            }
+                        )
+                        if (proofStageNote != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            MatteCard {
+                                Text(
+                                    text = proofStageNote.orEmpty(),
+                                    color = LockInColors.Muted,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                     }
                 }
@@ -230,9 +239,20 @@ fun FocusScreen(
 
 @Composable
 private fun RunningTimerCard(snapshot: FocusTimerSnapshot) {
+    val modeTag = if (snapshot.isStrictMode) "STRICT" else "NORMAL"
+    val eyebrow = when {
+        snapshot.isOnBreak -> "BREAK · MIN / SEC"
+        snapshot.isPaused -> "PAUSED ($modeTag) · MIN / SEC"
+        else -> "$modeTag · MIN / SEC"
+    }
+    val barColor = when {
+        snapshot.isOnBreak -> LockInColors.Green
+        snapshot.isPaused -> LockInColors.Muted
+        else -> LockInColors.Orange
+    }
     MatteCard {
         Text(
-            text = if (snapshot.isOnBreak) "BREAK · MIN / SEC" else "MIN / SEC",
+            text = eyebrow,
             color = LockInColors.Muted,
             style = MaterialTheme.typography.labelSmall
         )
@@ -246,7 +266,7 @@ private fun RunningTimerCard(snapshot: FocusTimerSnapshot) {
         EightSegmentBar(
             elapsed = snapshot.focusedElapsedMs,
             total = snapshot.totalFocusDurationMs,
-            filledColor = if (snapshot.isOnBreak) LockInColors.Green else LockInColors.Orange
+            filledColor = barColor
         )
     }
 }
@@ -254,6 +274,8 @@ private fun RunningTimerCard(snapshot: FocusTimerSnapshot) {
 @Composable
 private fun RunningStatusCard(
     snapshot: FocusTimerSnapshot,
+    onPauseFocus: () -> Unit,
+    onResumeFocus: () -> Unit,
     onUseBreak: () -> Unit,
     onEndBreakEarly: () -> Unit
 ) {
@@ -261,6 +283,17 @@ private fun RunningStatusCard(
         0 -> "No breaks left"
         1 -> "1 break left"
         else -> "${snapshot.breaksRemaining} breaks left"
+    }
+    val tagText = when {
+        snapshot.isOnBreak -> "ON BREAK"
+        snapshot.isPaused -> "PAUSED · NORMAL"
+        snapshot.isStrictMode -> "LOCKED · STRICT"
+        else -> "LOCKED · NORMAL"
+    }
+    val dotColor = when {
+        snapshot.isOnBreak -> LockInColors.Green
+        snapshot.isPaused -> LockInColors.Muted
+        else -> LockInColors.Orange
     }
 
     MatteCard {
@@ -270,8 +303,8 @@ private fun RunningStatusCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             MatteStatusTag(
-                text = if (snapshot.isOnBreak) "ON BREAK" else "LOCKED",
-                dotColor = if (snapshot.isOnBreak) LockInColors.Green else LockInColors.Orange
+                text = tagText,
+                dotColor = dotColor
             )
             Text(
                 text = breaksText.uppercase(),
@@ -289,6 +322,15 @@ private fun RunningStatusCard(
             )
         }
 
+        if (snapshot.isStrictMode && !snapshot.isOnBreak) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Strict mode: timer cannot be paused or turned off early (proof unlock arrives in Stage 6).",
+                color = LockInColors.Muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
         if (snapshot.isOnBreak) {
             Spacer(modifier = Modifier.height(12.dp))
             MatteSecondaryButton(
@@ -296,14 +338,30 @@ private fun RunningStatusCard(
                 onClick = onEndBreakEarly,
                 modifier = Modifier.fillMaxWidth()
             )
-        } else if (snapshot.breaksRemaining > 0 && snapshot.breakDurationMs > 0L) {
+        } else if (snapshot.isPaused) {
             Spacer(modifier = Modifier.height(12.dp))
-            val breakLabel = formatBreakDurationShort(snapshot.breakDurationMs)
-            MatteSecondaryButton(
-                text = "USE BREAK ($breakLabel)",
-                onClick = onUseBreak,
-                modifier = Modifier.fillMaxWidth()
+            MattePrimaryButton(
+                text = "RESUME FOCUS",
+                onClick = onResumeFocus
             )
+        } else {
+            if (!snapshot.isStrictMode) {
+                Spacer(modifier = Modifier.height(12.dp))
+                MatteSecondaryButton(
+                    text = "PAUSE TIMER",
+                    onClick = onPauseFocus,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (snapshot.breaksRemaining > 0 && snapshot.breakDurationMs > 0L) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val breakLabel = formatBreakDurationShort(snapshot.breakDurationMs)
+                MatteSecondaryButton(
+                    text = "USE BREAK ($breakLabel)",
+                    onClick = onUseBreak,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

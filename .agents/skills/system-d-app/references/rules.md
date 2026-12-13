@@ -12,7 +12,10 @@
 - Tasks for the session are selected from today's list, or added there and then. See To-do list.
 - Rules, limits and parent settings are frozen while a session runs.
 - One study app can be allowed for that session, chosen before starting.
-- The session ends at 00:00. Sessions longer than 25 minutes can also end early with accepted proof.
+- Focus mode prompt (after setting the timer and tapping Start): ask **Normal** or **Strict**.
+  - **Normal:** allows pausing and resuming the focus timer from saved remaining time. Blocked apps remain locked while paused (only a break or Emergency Exit unlocks). Proof upload is not shown in Normal mode; sessions do not end early except via Stage 4 Emergency Exit (which logs them incomplete).
+  - **Strict:** disables pausing and turning off early so the timer runs to 00:00 (only accepted proof on longer sessions or Stage 4 Emergency Exit can end early).
+- The session ends at 00:00. Longer Strict sessions (45, 60, 90) can also end early with accepted proof.
 - A running session is restored after reboot.
 
 ## To-do list
@@ -29,7 +32,7 @@
 4. At 8 minutes: red warning screen and red pill, with a countdown.
 5. At 10 minutes: send one parent SMS, only if alerts are on. At most one per 24 hours.
 6. Unlock anyway is not offered during a focus session.
-7. Once today's limit is used up, changes that loosen the rules (such as raising the daily limit, unblocking an app, or switching to a less restrictive mode) apply starting tomorrow instead of today.
+7. Once today's limit is used up, changes that loosen the rules (such as turning the daily limit off, raising the daily limit, unblocking any blocked app, or switching to a less restrictive mode) apply starting tomorrow instead of today.
 
 ## Emergency exit
 - Hold for 10 seconds on any lock screen.
@@ -41,8 +44,9 @@
 Phone dialer, emergency calls, Android Settings, default SMS app, launcher, keyboard, camera and file picker during proof upload, and this app.
 
 ## Proof of study
-- **25-minute session:** no early finish. The button reads **Add proof**, saves to the proof vault and unlocks nothing.
-- **Longer sessions (45, 60, 90):** accepted proof ends the session early, only after 25 minutes of focus time, not counting breaks. Before that, the button is disabled and shows the time left.
+- Only shown during **Strict** focus sessions (removed from Normal mode).
+- **25-minute Strict session:** no early finish. The button reads **Add proof**, saves to the proof vault and unlocks nothing.
+- **Longer Strict sessions (45, 60, 90):** accepted proof ends the session early, only after 25 minutes of focus time, not counting breaks. Before that, the button is disabled and shows the time left.
 - Photo: live camera only. PDF: modified during the session.
 - Reject a file whose SHA-256 was used before, and a photo whose perceptual hash is very close to an earlier one. This catches near-identical shots, not every re-photo.
 - OCR (ML Kit, offline): at least 15 words and one keyword from the task title. Test with real handwriting early. If it rejects honest notes, turn this check off and tell the user.

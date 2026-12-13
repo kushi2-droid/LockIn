@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.krushi.systemd.MainActivity
 import com.krushi.systemd.permissions.PermissionChecker
@@ -54,12 +55,15 @@ object FocusNotifications {
         val title = when {
             snapshot == null -> "LockIn · Focus timer active"
             snapshot.isOnBreak -> "LockIn · Break (${FocusSessionMath.formatMmSs(snapshot.breakRemainingMs)})"
+            snapshot.isPaused -> "LockIn · Paused (${FocusSessionMath.formatMmSs(snapshot.focusRemainingMs)})"
             else -> "LockIn · Focus (${FocusSessionMath.formatMmSs(snapshot.focusRemainingMs)})"
         }
+        val modeLabel = if (snapshot?.isStrictMode == true) "Strict" else "Normal"
         val text = when {
             snapshot == null -> "Checking saved session state"
             snapshot.isOnBreak -> "Apps unlocked until break ends"
-            else -> "Blocked apps locked · ${snapshot.breaksRemaining} break(s) left"
+            snapshot.isPaused -> "$modeLabel mode · Tap to resume"
+            else -> "$modeLabel mode · ${snapshot.breaksRemaining} break(s) left"
         }
 
         return NotificationCompat.Builder(context, CHANNEL_ONGOING)
@@ -78,7 +82,13 @@ object FocusNotifications {
         focusedDurationMs: Long,
         postedEpochMs: Long
     ) {
-        if (!PermissionChecker.hasNotificationPermission(context)) return
+        if (!PermissionChecker.hasNotificationPermission(context)) {
+            Log.w(
+                FocusTimerCoordinator.LOG_TAG,
+                "SESSION_COMPLETE_NOTIFY_SKIPPED reason=POST_NOTIFICATIONS_DENIED"
+            )
+            return
+        }
         ensureChannels(context)
         val minutes = (focusedDurationMs / 60_000L).toInt()
         val body = if (minutes >= 1) {

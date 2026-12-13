@@ -11,16 +11,20 @@ Flat, tactile, like a well-made desk timer: matte off-white, white cards, dark m
 | Muted | #5C5C57 | Secondary text |
 | Line | #D4D4CF | Borders, dividers, empty segments |
 | Orange | #FF5500 | Main buttons, filled segments, selected, switch ON |
-| Charcoal | #161615 | Floating pill |
+| Charcoal | #161615 | Floating pill (Evening) |
+| PillBezel | #2E2E2C | Evening pill border & empty segments |
+| BreakPill | #F4F4F0 | Break and Paused pill background |
+| AfternoonStone | #E8D9BC | Floating pill (Afternoon) |
+| AfternoonBezel | #C2B294 | Afternoon pill border & tray border |
 | Green | #16A34A | Break dot, verified |
 | Red | #DC2626 | Overtime warning only |
 
 White text on orange or green must be bold and at least 19sp so it stays readable. Do not use orange for small text.
 
 ## Type and shape
-- JetBrains Mono for all text, bundled in the app with its licence file (no runtime download).
-- Headings and buttons bold, in capitals. Body text in sentence case. Timers use tabular figures.
-- Screen heading size 22sp, big timer about 72sp, body 16sp. Nothing under 12sp.
+- Hybrid offline typography (no runtime downloads): JetBrains Mono (bundled with licence file) for big timers, numeric readouts (`tnum`), and uppercase hardware headings/tags; clean system SansSerif for section titles, body text, lists, buttons, and pill text labels for readability.
+- Screen headings (`01 /` .. `04 /`) and buttons bold, in capitals. Body text in sentence case.
+- Screen heading size 22sp, big timer about 72sp, body 15-16sp. Nothing under 12sp.
 - Card corners 14dp, buttons 10dp, soft small shadow. Screen padding 24dp.
 - Touch targets 48dp minimum, main buttons 56dp.
 
@@ -32,19 +36,19 @@ Bottom bar with four tabs: Focus, Tasks, Reality, Rules. Only these four screens
 
 ## Screens
 1. **Setup:** LockIn heading, permission rows marked Required or Optional, each with Allow, the vivo help card, Continue.
-2. **01 / Focus:** countdown, bar, status card ("Locked", "1 break left"), current task, proof button. With no session running, a Start session button.
-3. **Session setup:** 25 / 45 / 60 / 90 buttons, breaks, allowed study app, today's tasks to select, Start.
+2. **01 / Focus:** countdown, bar, status card ("Locked · Normal" / "Locked · Strict" / "Paused · Normal", "1 break left", **Pause timer** / **Resume focus** in Normal only, **Use break** / **End break early**), current task, proof button (**Strict mode only**). With no session running, a Start session button.
+3. **Session setup:** 25 / 45 / 60 / 90 buttons, breaks, allowed study app, today's tasks to select, Start -> prompt choosing **Normal** (can pause) or **Strict** (no pause/early off).
 4. **02 / Tasks and Proof:** Today and Session views with "done" counts that match the list, add task, proof vault, Submit new proof.
 5. **03 / Reality:** waking years in very large type, the basis line ("at 3h 30m a day, over 50 years"), share of waking life, app bars, Export Report.
 6. **04 / Rules:** blacklist or whitelist, app switches, daily limit, parent alert row, "Rules locked during session". Switch ON means blocked.
 7. **Parent alert:** number field, exact message preview, on/off switch (off by default), Save.
-8. **Focus lock:** "Blocked: [app]", countdown, bar, task, **Return to Focus** (orange), Use Break (outline), proof button, emergency exit.
+8. **Focus lock:** "Blocked: [app]", countdown, bar, task, **Return to Focus** (orange), Use Break (outline), proof button (**Strict mode only**), emergency exit.
 9. **Limit reached:** "Daily limit over", "[App] is locked until midnight", **Close** (orange), Unlock anyway (small link), emergency exit.
 10. **Overtime warning:** 4dp red border, heading "Parent SMS in 01:45" in red, "[App] is past today's limit" in the middle, one solid red **Close app** button, emergency exit. No proof button. If alerts are off, the heading is "Over your limit" and nothing mentions SMS.
 11. **Time report:** LockIn report title, the fields in `rules.md`, Save PNG, Save PDF.
 
 ## Proof button
-On Focus and Focus lock, follow the proof rules in `rules.md`. 25-minute session: **Add proof**. Longer sessions: disabled grey "Upload proof in 12:00" until allowed, then **Upload proof** in orange.
+Shown during **Strict** focus sessions only (hidden in Normal mode) on Focus and Focus lock, following the proof rules in `rules.md`. 25-minute Strict session: **Add proof**. Longer Strict sessions: disabled grey "Upload proof in 12:00" until allowed, then **Upload proof** in orange.
 
 ## Emergency exit
 Small text "Hold 10s for emergency exit" with a 48dp touch area. While held, a thin bar fills over 10 seconds. Releasing early resets it.
@@ -55,9 +59,15 @@ Green dot, "Verified", then the task name and time. Never show codes or file IDs
 ## Floating pill
 Below the status bar (status bar height + 8dp), draggable left, centre or right. Shown only while this app is in the background. Corner radius 24dp, 48dp tall. Under half the screen width, except the warning. Tap reopens the app, long-press drags the whole pill (no drag handle).
 
+Focus pill adapts automatically to time of day:
+- Morning (05:00–11:59): chalk white `#FFFFFF`, Line border, Ink `#111111` text/shield, orange dot & 8-segment bar.
+- Afternoon (12:00–17:59): warm sunlit stone `#E8D9BC`, warm stone border `#C2B294`, Ink `#111111` text/shield, orange dot & 8-segment bar.
+- Evening (18:00–04:59): charcoal `#161615`, 1dp dark bezel `#2E2E2C`, white text/shield, orange dot & 8-segment bar.
+
 | State | Width | Look | Content |
 |---|---|---|---|
-| Focus | 176dp | charcoal, 1dp dark bezel | orange dot, shield, time, 8-segment bar |
+| Focus | 176dp | time-of-day palette (Morning white, Afternoon warm stone, Evening charcoal) | orange dot, shield, time, 8-segment bar |
 | Break | 176dp | #F4F4F0, 1dp Line border, Ink text | green dot, BREAK 04:32 |
+| Paused | 176dp | #F4F4F0, 1dp Line border, Ink text (Normal mode) | muted dot, PAUSED 18:40 |
 | Warning | 232dp | charcoal, 2dp red border | red triangle, SMS IN 01:45 · CLOSE APP (alerts off: OVER LIMIT · CLOSE APP). Tap goes home |
 | Verified | 196dp | solid green, white bold | PROOF VERIFIED with a tick, 1.5 s |

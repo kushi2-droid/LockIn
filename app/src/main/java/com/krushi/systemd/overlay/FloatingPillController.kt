@@ -211,7 +211,7 @@ class FloatingPillController(private val context: Context) {
     }
 
     private fun pillWidthPx(snapshot: FocusTimerSnapshot): Int {
-        val dp = if (snapshot.isOnBreak) {
+        val dp = if (snapshot.isOnBreak || snapshot.isPaused) {
             LockInDimens.PillWidthBreak.value
         } else {
             LockInDimens.PillWidthFocus.value

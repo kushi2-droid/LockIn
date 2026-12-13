@@ -32,10 +32,77 @@ object LockInColors {
     val Orange = Color(0xFFFF5500)
     val Charcoal = Color(0xFF161615)
     val PillBezel = Color(0xFF2E2E2C)
+    val MorningSlotEmpty = Color(0xFFE4E4DF)
+    val AfternoonStone = Color(0xFFE8D9BC)
+    val AfternoonBezel = Color(0xFFC2B294)
+    val AfternoonSlotEmpty = Color(0xFFD5C4A3)
     val Green = Color(0xFF16A34A)
     val Red = Color(0xFFDC2626)
     val BreakPill = Color(0xFFF4F4F0)
 }
+
+enum class PillTimePeriod {
+    MORNING,
+    AFTERNOON,
+    EVENING
+}
+
+data class FloatingPillPalette(
+    val period: PillTimePeriod,
+    val container: Color,
+    val border: Color,
+    val content: Color,
+    val dot: Color,
+    val filledBar: Color,
+    val emptyBar: Color,
+    val barTray: Color,
+    val barBorder: Color
+)
+
+fun pillTimePeriodForHour(hourOfDay: Int): PillTimePeriod = when (hourOfDay) {
+    in 5..11 -> PillTimePeriod.MORNING
+    in 12..17 -> PillTimePeriod.AFTERNOON
+    else -> PillTimePeriod.EVENING
+}
+
+fun floatingPillPaletteForHour(hourOfDay: Int): FloatingPillPalette =
+    when (pillTimePeriodForHour(hourOfDay)) {
+        PillTimePeriod.MORNING -> FloatingPillPalette(
+            period = PillTimePeriod.MORNING,
+            container = LockInColors.Card,
+            border = LockInColors.Line,
+            content = LockInColors.Ink,
+            dot = LockInColors.Orange,
+            filledBar = LockInColors.Orange,
+            emptyBar = LockInColors.MorningSlotEmpty,
+            barTray = LockInColors.Card,
+            barBorder = LockInColors.Line
+        )
+
+        PillTimePeriod.AFTERNOON -> FloatingPillPalette(
+            period = PillTimePeriod.AFTERNOON,
+            container = LockInColors.AfternoonStone,
+            border = LockInColors.AfternoonBezel,
+            content = LockInColors.Ink,
+            dot = LockInColors.Orange,
+            filledBar = LockInColors.Orange,
+            emptyBar = LockInColors.AfternoonSlotEmpty,
+            barTray = LockInColors.AfternoonStone,
+            barBorder = LockInColors.AfternoonBezel
+        )
+
+        PillTimePeriod.EVENING -> FloatingPillPalette(
+            period = PillTimePeriod.EVENING,
+            container = LockInColors.Charcoal,
+            border = LockInColors.PillBezel,
+            content = LockInColors.Card,
+            dot = LockInColors.Orange,
+            filledBar = LockInColors.Orange,
+            emptyBar = LockInColors.PillBezel,
+            barTray = LockInColors.Charcoal,
+            barBorder = LockInColors.PillBezel
+        )
+    }
 
 object LockInDimens {
     val ScreenPadding = 24.dp
@@ -67,6 +134,18 @@ val LockInFontFamily = FontFamily(
     Font(R.font.jetbrains_mono_bold, FontWeight.Bold)
 )
 
+// System SansSerif for readable prose, task/app lists, buttons, and pill labels.
+val LockInSansFontFamily = FontFamily.SansSerif
+
+val LockInPillTimerTextStyle = TextStyle(
+    fontFamily = LockInFontFamily,
+    fontWeight = FontWeight.Bold,
+    fontSize = 15.sp,
+    lineHeight = 18.sp,
+    letterSpacing = 0.4.sp,
+    fontFeatureSettings = "tnum"
+)
+
 val LockInTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = LockInFontFamily,
@@ -81,60 +160,59 @@ val LockInTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = 0.6.sp
+        letterSpacing = 0.5.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = LockInFontFamily,
+        fontFamily = LockInSansFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.4.sp
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+        letterSpacing = 0.2.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = LockInFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = LockInSansFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.1.sp
     ),
     // Bold >= 19sp so white text on Orange (#FF5500) or Green (#16A34A) stays readable.
     labelLarge = TextStyle(
-        fontFamily = LockInFontFamily,
+        fontFamily = LockInSansFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 19.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.8.sp
+        letterSpacing = 0.4.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = LockInFontFamily,
+        fontFamily = LockInSansFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.5.sp,
-        fontFeatureSettings = "tnum"
+        letterSpacing = 0.3.sp
     ),
     // Minimum 12sp enforced across the entire app.
     labelSmall = TextStyle(
-        fontFamily = LockInFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontFamily = LockInSansFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.2.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = LockInFontFamily,
+        fontFamily = LockInSansFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = LockInFontFamily,
+        fontFamily = LockInSansFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = LockInFontFamily,
+        fontFamily = LockInSansFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 19.sp

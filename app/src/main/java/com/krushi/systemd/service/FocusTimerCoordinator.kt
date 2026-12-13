@@ -26,10 +26,19 @@ object FocusTimerCoordinator {
             }
 
             is FocusEvaluation.Running -> {
-                FocusAlarmScheduler.scheduleTransitionWakeup(
-                    app,
-                    eval.snapshot.nextTransitionElapsedMs
+                val snap = eval.snapshot
+                Log.i(
+                    LOG_TAG,
+                    "TIMER_SYNC source=$sourceTag strict=${snap.isStrictMode} onBreak=${snap.isOnBreak} paused=${snap.isPaused} remainingMs=${snap.displayRemainingMs} nextTransitionEpochMs=${snap.nextTransitionEpochMs}"
                 )
+                if (snap.isPaused || snap.nextTransitionElapsedMs <= 0L) {
+                    FocusAlarmScheduler.cancelTransitionWakeup(app)
+                } else {
+                    FocusAlarmScheduler.scheduleTransitionWakeup(
+                        app,
+                        snap.nextTransitionElapsedMs
+                    )
+                }
                 if (allowServiceStart) {
                     val started = FocusTimerService.tryStart(app)
                     if (!started) {
@@ -42,20 +51,29 @@ object FocusTimerCoordinator {
             }
 
             is FocusEvaluation.Completed -> {
-                FocusAlarmScheduler.cancelTransitionWakeup(app)
-                val now = System.currentTimeMillis()
-                val lateMs = now - eval.scheduledEndEpochMs
-                Log.i(
-                    LOG_TAG,
-                    "SESSION_COMPLETE source=$sourceTag scheduledEnd=${eval.scheduledEndEpochMs} actualNotify=$now lateMs=$lateMs"
-                )
-                FocusNotifications.postCompletedNotification(
-                    context = app,
-                    focusedDurationMs = eval.focusedDurationMs,
-                    postedEpochMs = now
-                )
+                handleCompletedSession(app, eval, sourceTag)
             }
         }
         return eval
+    }
+
+    fun handleCompletedSession(
+        context: Context,
+        completed: FocusEvaluation.Completed,
+        sourceTag: String
+    ) {
+        val app = context.applicationContext
+        FocusAlarmScheduler.cancelTransitionWakeup(app)
+        val now = System.currentTimeMillis()
+        val lateMs = now - completed.scheduledEndEpochMs
+        Log.i(
+            LOG_TAG,
+            "SESSION_COMPLETE source=$sourceTag scheduledEnd=${completed.scheduledEndEpochMs} actualNotify=$now lateMs=$lateMs"
+        )
+        FocusNotifications.postCompletedNotification(
+            context = app,
+            focusedDurationMs = completed.focusedDurationMs,
+            postedEpochMs = now
+        )
     }
 }

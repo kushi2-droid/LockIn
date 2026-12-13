@@ -62,13 +62,14 @@ fun SessionSetupScreen(
     onQuickTaskTitleChange: (String) -> Unit,
     onAddQuickTask: () -> Unit,
     onToggleTaskForSession: (Long) -> Unit,
-    onStartSession: () -> Unit,
+    onStartSession: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
     val draft = uiState.setupDraft
     var showAppPicker by rememberSaveable { mutableStateOf(false) }
+    var showModeChoiceDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -313,10 +314,20 @@ fun SessionSetupScreen(
             ) {
                 MattePrimaryButton(
                     text = "START",
-                    onClick = onStartSession
+                    onClick = { showModeChoiceDialog = true }
                 )
             }
         }
+    }
+
+    if (showModeChoiceDialog) {
+        SessionModeChoiceDialog(
+            onDismiss = { showModeChoiceDialog = false },
+            onSelectMode = { isStrict ->
+                showModeChoiceDialog = false
+                onStartSession(isStrict)
+            }
+        )
     }
 
     if (showAppPicker) {
@@ -411,6 +422,78 @@ private fun StudyAppPickerDialog(
         confirmButton = {
             MatteSecondaryButton(
                 text = "CLOSE",
+                onClick = onDismiss
+            )
+        }
+    )
+}
+
+@Composable
+private fun SessionModeChoiceDialog(
+    onDismiss: () -> Unit,
+    onSelectMode: (Boolean) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = LockInColors.Card,
+        titleContentColor = LockInColors.Ink,
+        title = {
+            Text(
+                text = "CHOOSE FOCUS MODE",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                MatteCard(
+                    containerColor = LockInColors.Matte,
+                    borderColor = LockInColors.Line
+                ) {
+                    Text(
+                        text = "NORMAL MODE",
+                        color = LockInColors.Ink,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Allows you to pause and resume the focus timer during the session.",
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    MatteSecondaryButton(
+                        text = "START NORMAL",
+                        onClick = { onSelectMode(false) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                MatteCard(
+                    containerColor = LockInColors.Matte,
+                    borderColor = LockInColors.Orange
+                ) {
+                    Text(
+                        text = "STRICT MODE",
+                        color = LockInColors.Ink,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Cannot pause or turn off early. Runs until 00:00 (only accepted proof ends early in Stage 6).",
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    MattePrimaryButton(
+                        text = "START STRICT",
+                        onClick = { onSelectMode(true) }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            MatteSecondaryButton(
+                text = "CANCEL",
                 onClick = onDismiss
             )
         }

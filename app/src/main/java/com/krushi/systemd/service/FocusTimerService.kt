@@ -105,28 +105,35 @@ class FocusTimerService : LifecycleService() {
                     }
 
                     is FocusEvaluation.Completed -> {
-                        FocusAlarmScheduler.cancelTransitionWakeup(this@FocusTimerService)
                         pillController.hide()
-                        val now = System.currentTimeMillis()
-                        val lateMs = now - eval.scheduledEndEpochMs
-                        Log.i(
-                            FocusTimerCoordinator.LOG_TAG,
-                            "SESSION_COMPLETE source=FocusTimerService scheduledEnd=${eval.scheduledEndEpochMs} actualNotify=$now lateMs=$lateMs"
-                        )
-                        FocusNotifications.postCompletedNotification(
+                        FocusTimerCoordinator.handleCompletedSession(
                             context = this@FocusTimerService,
-                            focusedDurationMs = eval.focusedDurationMs,
-                            postedEpochMs = now
+                            completed = eval,
+                            sourceTag = "FocusTimerService"
                         )
                         stopServiceCleanly()
                         break
                     }
 
                     is FocusEvaluation.Running -> {
+                        val previousSnapshot = currentSnapshot
                         val snapshot = eval.snapshot
                         currentSnapshot = snapshot
 
-                        if (lastScheduledTransitionElapsedMs != snapshot.nextTransitionElapsedMs) {
+                        if (previousSnapshot != null && previousSnapshot.isOnBreak != snapshot.isOnBreak) {
+                            val event = if (snapshot.isOnBreak) "BREAK_START" else "BREAK_END"
+                            Log.i(
+                                FocusTimerCoordinator.LOG_TAG,
+                                "$event source=FocusTimerService remainingFocusMs=${snapshot.focusRemainingMs}"
+                            )
+                        }
+
+                        if (snapshot.isPaused || snapshot.nextTransitionElapsedMs <= 0L) {
+                            if (lastScheduledTransitionElapsedMs != 0L) {
+                                lastScheduledTransitionElapsedMs = 0L
+                                FocusAlarmScheduler.cancelTransitionWakeup(this@FocusTimerService)
+                            }
+                        } else if (lastScheduledTransitionElapsedMs != snapshot.nextTransitionElapsedMs) {
                             lastScheduledTransitionElapsedMs = snapshot.nextTransitionElapsedMs
                             FocusAlarmScheduler.scheduleTransitionWakeup(
                                 this@FocusTimerService,
@@ -147,7 +154,9 @@ class FocusTimerService : LifecycleService() {
                         }
 
                         val remaining = snapshot.displayRemainingMs.coerceAtLeast(1L)
-                        val waitMs = if (isInteractive) {
+                        val waitMs = if (snapshot.isPaused) {
+                            60_000L
+                        } else if (isInteractive) {
                             val mod = remaining % 1_000L
                             val untilNextSecond = if (mod == 0L) 1_000L else mod
                             (untilNextSecond + 25L).coerceAtMost(remaining + 25L)
@@ -165,7 +174,7 @@ class FocusTimerService : LifecycleService() {
 
     private fun updateOngoingNotificationIfNeeded(snapshot: FocusTimerSnapshot) {
         val displaySeconds = FocusSessionMath.ceilSeconds(snapshot.displayRemainingMs)
-        val key = "${snapshot.isOnBreak}:$displaySeconds:${snapshot.breaksRemaining}"
+        val key = "${snapshot.isOnBreak}:${snapshot.isPaused}:${snapshot.isStrictMode}:$displaySeconds:${snapshot.breaksRemaining}"
         if (key == lastNotificationKey) return
         lastNotificationKey = key
 
