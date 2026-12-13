@@ -18,6 +18,15 @@ interface TaskDao {
     )
     fun observeTodayTasks(todayDate: String): Flow<List<TaskEntity>>
 
+    @Query(
+        """
+        SELECT title FROM tasks
+        WHERE selectedForSession = 1 AND isDone = 0
+        ORDER BY sortOrder ASC, id ASC
+        """
+    )
+    suspend fun getActiveSessionTaskTitles(): List<String>
+
     @Query("SELECT * FROM tasks WHERE id = :id")
     suspend fun getById(id: Long): TaskEntity?
 

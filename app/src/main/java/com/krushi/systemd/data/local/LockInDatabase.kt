@@ -28,7 +28,7 @@ import com.krushi.systemd.data.local.entity.TimerStateEntity
         ProofRecordEntity::class,
         FocusSessionLogEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(LockInTypeConverters::class)
@@ -59,6 +59,17 @@ abstract class LockInDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_rules ADD COLUMN pendingBlacklisted INTEGER")
+                db.execSQL("ALTER TABLE app_rules ADD COLUMN pendingWhitelisted INTEGER")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN deferredRuleEffectiveDate TEXT")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN pendingRuleModeName TEXT")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN pendingDailyLimitMinutes INTEGER")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN emergencyBootCount INTEGER NOT NULL DEFAULT -1")
+            }
+        }
+
         @Volatile
         private var INSTANCE: LockInDatabase? = null
 
@@ -69,7 +80,7 @@ abstract class LockInDatabase : RoomDatabase() {
                     LockInDatabase::class.java,
                     "lockin.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

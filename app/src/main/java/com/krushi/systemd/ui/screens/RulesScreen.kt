@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.krushi.systemd.data.model.RuleMode
 import com.krushi.systemd.permissions.PermissionChecklistState
+import com.krushi.systemd.timer.FocusSessionMath
 import com.krushi.systemd.ui.components.MatteCard
 import com.krushi.systemd.ui.components.MatteDivider
 import com.krushi.systemd.ui.components.MatteScreenHeader
@@ -113,6 +114,22 @@ fun RulesScreen(
                         dotColor = if (uiState.isSessionActive) LockInColors.Orange else LockInColors.Line,
                         textColor = if (uiState.isSessionActive) LockInColors.Ink else LockInColors.Muted
                     )
+                    if (uiState.pendingRuleModeTomorrow != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Tomorrow's mode: ${uiState.pendingRuleModeTomorrow.name.lowercase()}",
+                            color = LockInColors.Ink,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (!uiState.deferralBanner.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = uiState.deferralBanner,
+                            color = LockInColors.Ink,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
         }
@@ -136,11 +153,42 @@ fun RulesScreen(
                             color = LockInColors.Muted,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        if (uiState.effectiveLimitMs > 0L) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Used today: ${formatUsageDuration(uiState.usedBlockedMs)} / ${formatUsageDuration(uiState.effectiveLimitMs)}",
+                                color = if (uiState.isDailyLimitExhausted) LockInColors.Ink else LockInColors.Muted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (uiState.pendingDailyLimitTomorrow != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Tomorrow: ${formatMinutesLabel(uiState.pendingDailyLimitTomorrow)}",
+                                color = LockInColors.Ink,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (isDemoMode && uiState.dailyLimitMinutes > 0) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Demo mode: daily limit triggers at 20s.",
+                                color = LockInColors.Muted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                     MatteSecondaryButton(
                         text = "SET LIMIT",
                         enabled = !uiState.isSessionActive,
                         onClick = { showLimitDialog = true }
+                    )
+                }
+                if (uiState.isDailyLimitExhausted) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    MatteStatusTag(
+                        text = if (uiState.unlockedAnywayToday) "LIMIT USED UP · UNLOCKED TODAY" else "TODAY'S LIMIT USED UP",
+                        dotColor = LockInColors.Orange
                     )
                 }
 
@@ -325,6 +373,12 @@ private fun AppRuleRowCard(
                         text = "ALWAYS ALLOWED",
                         dotColor = LockInColors.Green
                     )
+                } else if (!app.pendingTomorrowLabel.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    MatteStatusTag(
+                        text = app.pendingTomorrowLabel.uppercase(),
+                        dotColor = LockInColors.Orange
+                    )
                 }
             }
 
@@ -354,7 +408,7 @@ private fun DailyLimitPickerDialog(
     onSave: (Int) -> Unit
 ) {
     var minutes by remember(initialMinutes) { mutableIntStateOf(initialMinutes) }
-    val presets = listOf(0, 30, 60, 120, 180)
+    val presets = listOf(0, 15, 30, 60, 120, 180)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -454,5 +508,14 @@ private fun formatShortChip(minutes: Int): String {
         h == 0 -> "${m}M"
         m == 0 -> "${h}H"
         else -> "${h}H${m}M"
+    }
+}
+
+private fun formatUsageDuration(ms: Long): String {
+    val totalSeconds = FocusSessionMath.ceilSeconds(ms)
+    return if (totalSeconds >= 60L) {
+        "${totalSeconds / 60L}m"
+    } else {
+        "${totalSeconds}s"
     }
 }

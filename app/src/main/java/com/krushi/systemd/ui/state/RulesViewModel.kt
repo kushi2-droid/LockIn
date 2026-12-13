@@ -1,17 +1,24 @@
 package com.krushi.systemd.ui.state
 
+import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.krushi.systemd.apps.InstalledAppInfo
 import com.krushi.systemd.apps.InstalledAppsProvider
+import com.krushi.systemd.config.SystemDConfig
+import com.krushi.systemd.data.local.entity.DailyUsageEntity
+import com.krushi.systemd.data.model.DailyLimitLogic
 import com.krushi.systemd.data.model.RuleEngine
 import com.krushi.systemd.data.model.RuleMode
+import com.krushi.systemd.data.model.RuleUpdateOutcome
 import com.krushi.systemd.data.repository.LockInRepository
+import com.krushi.systemd.service.FocusTimerCoordinator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -20,13 +27,21 @@ data class AppRuleRowUi(
     val label: String,
     val icon: androidx.compose.ui.graphics.ImageBitmap?,
     val isAlwaysAllowed: Boolean,
-    val isBlocked: Boolean
+    val isBlocked: Boolean,
+    val pendingTomorrowLabel: String? = null
 )
 
 data class RulesUiState(
     val isLoadingApps: Boolean = true,
     val ruleMode: RuleMode = RuleMode.BLACKLIST,
     val dailyLimitMinutes: Int = 0,
+    val usedBlockedMs: Long = 0L,
+    val effectiveLimitMs: Long = 0L,
+    val isDailyLimitExhausted: Boolean = false,
+    val unlockedAnywayToday: Boolean = false,
+    val pendingRuleModeTomorrow: RuleMode? = null,
+    val pendingDailyLimitTomorrow: Int? = null,
+    val deferralBanner: String? = null,
     val isSessionActive: Boolean = false,
     val searchQuery: String = "",
     val apps: List<AppRuleRowUi> = emptyList(),
@@ -34,7 +49,9 @@ data class RulesUiState(
     val blockedCount: Int = 0
 )
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RulesViewModel(
+    private val appContext: Application,
     private val repository: LockInRepository,
     private val appsProvider: InstalledAppsProvider
 ) : ViewModel() {
@@ -42,6 +59,12 @@ class RulesViewModel(
     private val installedAppsFlow = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     private val isLoadingAppsFlow = MutableStateFlow(true)
     private val searchQueryFlow = MutableStateFlow("")
+    private val todayDateFlow = MutableStateFlow(repository.todayDate())
+    private val deferralNoticeFlow = MutableStateFlow<String?>(null)
+
+    private val todayUsageFlow = todayDateFlow.flatMapLatest { date ->
+        repository.observeDailyUsage(date)
+    }
 
     init {
         refreshInstalledApps()
@@ -53,7 +76,9 @@ class RulesViewModel(
         searchQueryFlow,
         repository.observeSettings(),
         repository.observeAllRules(),
-        repository.observeTimerState()
+        repository.observeTimerState(),
+        todayUsageFlow,
+        deferralNoticeFlow
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val installed = values[0] as List<InstalledAppInfo>
@@ -63,6 +88,8 @@ class RulesViewModel(
         @Suppress("UNCHECKED_CAST")
         val rulesByPkg = values[4] as Map<String, com.krushi.systemd.data.local.entity.AppRuleEntity>
         val timerState = values[5] as com.krushi.systemd.data.local.entity.TimerStateEntity
+        val todayUsage = values[6] as DailyUsageEntity
+        val notice = values[7] as String?
 
         val alwaysAllowedSet = installed
             .asSequence()
@@ -71,19 +98,33 @@ class RulesViewModel(
             .toSet()
 
         val allRows = installed.map { app ->
+            val rule = rulesByPkg[app.packageName]
             val blocked = RuleEngine.isAppBlocked(
                 packageName = app.packageName,
                 mode = settings.ruleMode,
-                rule = rulesByPkg[app.packageName],
+                rule = rule,
                 alwaysAllowedPackages = alwaysAllowedSet,
                 hasLauncherIcon = true
             )
+            val pendingMode = settings.pendingRuleModeOrNull() ?: settings.ruleMode
+            val hasPending = settings.deferredRuleEffectiveDate != null &&
+                (rule?.pendingBlacklisted != null || rule?.pendingWhitelisted != null)
+            val pendingLabel = if (hasPending && !app.isAlwaysAllowed) {
+                val futureBlocked = when (pendingMode) {
+                    RuleMode.BLACKLIST -> rule?.pendingBlacklisted ?: rule?.blacklisted ?: false
+                    RuleMode.WHITELIST -> !(rule?.pendingWhitelisted ?: rule?.whitelisted ?: false)
+                }
+                if (!futureBlocked) "Tomorrow: Allowed" else "Tomorrow: Blocked"
+            } else {
+                null
+            }
             AppRuleRowUi(
                 packageName = app.packageName,
                 label = app.label,
                 icon = app.icon,
                 isAlwaysAllowed = app.isAlwaysAllowed,
-                isBlocked = blocked
+                isBlocked = blocked,
+                pendingTomorrowLabel = pendingLabel
             )
         }
 
@@ -97,10 +138,29 @@ class RulesViewModel(
             }
         }
 
+        val effectiveLimitMs = SystemDConfig.dailyLimitThresholdMs(
+            dailyLimitMinutes = settings.dailyLimitMinutes,
+            demoMode = settings.demoMode
+        )
+        val exhausted = DailyLimitLogic.isLimitExhausted(
+            dailyUsage = todayUsage,
+            dailyLimitMinutes = settings.dailyLimitMinutes,
+            demoMode = settings.demoMode
+        )
+        val today = todayDateFlow.value
+        val showPending = settings.deferredRuleEffectiveDate == today
+
         RulesUiState(
             isLoadingApps = isLoading,
             ruleMode = settings.ruleMode,
             dailyLimitMinutes = settings.dailyLimitMinutes,
+            usedBlockedMs = todayUsage.usedBlockedMs,
+            effectiveLimitMs = effectiveLimitMs,
+            isDailyLimitExhausted = exhausted,
+            unlockedAnywayToday = todayUsage.unlockedAnyway,
+            pendingRuleModeTomorrow = if (showPending) settings.pendingRuleModeOrNull() else null,
+            pendingDailyLimitTomorrow = if (showPending) settings.pendingDailyLimitMinutes else null,
+            deferralBanner = notice,
             isSessionActive = timerState.isSessionActive,
             searchQuery = query,
             apps = filteredRows,
@@ -113,7 +173,21 @@ class RulesViewModel(
         initialValue = RulesUiState()
     )
 
+    fun refreshDateAndPendingRules() {
+        val current = repository.todayDate()
+        if (todayDateFlow.value != current) {
+            todayDateFlow.value = current
+            deferralNoticeFlow.value = null
+        }
+        viewModelScope.launch {
+            if (repository.promotePendingRulesIfNeeded()) {
+                deferralNoticeFlow.value = null
+            }
+        }
+    }
+
     fun refreshInstalledApps() {
+        refreshDateAndPendingRules()
         viewModelScope.launch {
             if (installedAppsFlow.value.isEmpty()) {
                 isLoadingAppsFlow.value = true
@@ -128,14 +202,32 @@ class RulesViewModel(
     }
 
     fun setRuleMode(mode: RuleMode) {
+        val launchable = installedAppsFlow.value.map { it.packageName }
+        val alwaysAllowed = installedAppsFlow.value
+            .asSequence()
+            .filter { it.isAlwaysAllowed }
+            .map { it.packageName }
+            .toSet()
+
         viewModelScope.launch {
-            repository.setRuleMode(mode)
+            val outcome = repository.setRuleModeWithOutcome(
+                mode = mode,
+                knownLaunchablePackages = launchable,
+                alwaysAllowedPackages = alwaysAllowed
+            )
+            handleOutcome(outcome)
         }
     }
 
     fun setDailyLimitMinutes(minutes: Int) {
         viewModelScope.launch {
-            repository.setDailyLimitMinutes(minutes)
+            val outcome = repository.setDailyLimitMinutesWithOutcome(minutes)
+            handleOutcome(outcome)
+            FocusTimerCoordinator.syncAndRecover(
+                context = appContext,
+                sourceTag = "RulesLimitUpdated",
+                allowServiceStart = true
+            )
         }
     }
 
@@ -148,21 +240,32 @@ class RulesViewModel(
             .toSet()
 
         viewModelScope.launch {
-            repository.setAppBlocked(
+            val outcome = repository.setAppBlockedWithOutcome(
                 packageName = row.packageName,
                 appName = row.label,
                 blocked = blocked,
                 alwaysAllowedPackages = alwaysAllowed
             )
+            handleOutcome(outcome)
+        }
+    }
+
+    private fun handleOutcome(outcome: RuleUpdateOutcome) {
+        deferralNoticeFlow.value = when (outcome) {
+            RuleUpdateOutcome.DEFERRED_UNTIL_TOMORROW ->
+                "Today's limit is used up — loosening changes apply from tomorrow."
+            RuleUpdateOutcome.APPLIED_NOW,
+            RuleUpdateOutcome.BLOCKED_BY_SESSION -> null
         }
     }
 
     class Factory(
+        private val appContext: Application,
         private val repository: LockInRepository,
         private val appsProvider: InstalledAppsProvider
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            RulesViewModel(repository, appsProvider) as T
+            RulesViewModel(appContext, repository, appsProvider) as T
     }
 }

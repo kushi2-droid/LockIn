@@ -104,7 +104,11 @@ class Stage3InstrumentedTest {
         v1Helper.close()
 
         val migrated = Room.databaseBuilder(context, LockInDatabase::class.java, dbName)
-            .addMigrations(LockInDatabase.MIGRATION_1_2, LockInDatabase.MIGRATION_2_3)
+            .addMigrations(
+                LockInDatabase.MIGRATION_1_2,
+                LockInDatabase.MIGRATION_2_3,
+                LockInDatabase.MIGRATION_3_4
+            )
             .allowMainThreadQueries()
             .build()
 

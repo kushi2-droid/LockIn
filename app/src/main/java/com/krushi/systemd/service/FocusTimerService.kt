@@ -15,7 +15,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.krushi.systemd.LockInApplication
+import com.krushi.systemd.config.SystemDConfig
+import com.krushi.systemd.data.model.MonitorDecision
+import com.krushi.systemd.monitor.ForegroundAppMonitor
+import com.krushi.systemd.overlay.ActiveLockOverlay
 import com.krushi.systemd.overlay.FloatingPillController
+import com.krushi.systemd.overlay.LockOverlayController
 import com.krushi.systemd.permissions.PermissionChecker
 import com.krushi.systemd.timer.FocusEvaluation
 import com.krushi.systemd.timer.FocusSessionMath
@@ -30,16 +35,26 @@ class FocusTimerService : LifecycleService() {
 
     private lateinit var app: LockInApplication
     private lateinit var pillController: FloatingPillController
+    private lateinit var lockOverlayController: LockOverlayController
+    private lateinit var foregroundMonitor: ForegroundAppMonitor
     private var powerManager: PowerManager? = null
     private var loopJob: Job? = null
     private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
 
     private var currentSnapshot: FocusTimerSnapshot? = null
+    private var isDailyLimitMonitorActive: Boolean = false
     private var lastScheduledTransitionElapsedMs: Long = -1L
     private var lastNotificationKey: String? = null
+    private var lastLoggedForegroundPkg: String? = null
+    private var lastLoggedOverlayKey: String? = null
+    private var cachedOverlayAppLabel: String? = null
+    private var cachedOverlayTaskSummary: String? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF && ::foregroundMonitor.isInitialized) {
+                foregroundMonitor.resetTracking()
+            }
             wakeSignal.trySend(Unit)
         }
     }
@@ -48,6 +63,42 @@ class FocusTimerService : LifecycleService() {
         super.onCreate()
         app = applicationContext as LockInApplication
         pillController = FloatingPillController(this)
+        foregroundMonitor = ForegroundAppMonitor(this, app.installedAppsProvider)
+        lockOverlayController = LockOverlayController(
+            context = this,
+            onUseBreak = {
+                lifecycleScope.launch {
+                    app.repository.startBreak()
+                    FocusTimerCoordinator.syncAndRecover(
+                        context = this@FocusTimerService,
+                        sourceTag = "OverlayUseBreak",
+                        allowServiceStart = false
+                    )
+                    wakeSignal.trySend(Unit)
+                }
+            },
+            onUnlockAnyway = {
+                lifecycleScope.launch {
+                    app.repository.unlockDailyLimitAnyway()
+                    lockOverlayController.hide()
+                    wakeSignal.trySend(Unit)
+                }
+            },
+            onEmergencyExit = {
+                lifecycleScope.launch {
+                    val status = app.repository.triggerEmergencyExit()
+                    if (status.isUnlocked) {
+                        FocusTimerCoordinator.syncAndRecover(
+                            context = this@FocusTimerService,
+                            sourceTag = "EmergencyExit",
+                            allowServiceStart = false
+                        )
+                    }
+                    lockOverlayController.hide()
+                    wakeSignal.trySend(Unit)
+                }
+            }
+        )
         powerManager = getSystemService(PowerManager::class.java)
 
         val filter = IntentFilter().apply {
@@ -65,6 +116,7 @@ class FocusTimerService : LifecycleService() {
             app.isAppInForeground.collectLatest { inForeground ->
                 if (inForeground) {
                     pillController.hide()
+                    lockOverlayController.hide()
                 }
                 wakeSignal.trySend(Unit)
             }
@@ -75,12 +127,22 @@ class FocusTimerService : LifecycleService() {
                 wakeSignal.trySend(Unit)
             }
         }
+
+        lifecycleScope.launch {
+            app.repository.observeSettings().collectLatest {
+                wakeSignal.trySend(Unit)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         val startedForeground = startForegroundSafely(
-            FocusNotifications.buildOngoingNotification(this, currentSnapshot)
+            FocusNotifications.buildOngoingNotification(
+                context = this,
+                snapshot = currentSnapshot,
+                dailyLimitActive = currentSnapshot == null
+            )
         )
         if (!startedForeground) {
             stopSelf()
@@ -96,85 +158,205 @@ class FocusTimerService : LifecycleService() {
         if (loopJob?.isActive == true) return
         loopJob = lifecycleScope.launch {
             while (true) {
-                when (val eval = app.repository.syncTimerState()) {
-                    FocusEvaluation.Idle -> {
+                var eval = app.repository.syncTimerState()
+                val settings = app.repository.getSettings()
+                val dailyLimitActive = settings.dailyLimitMinutes > 0
+                isDailyLimitMonitorActive = dailyLimitActive
+
+                if (eval is FocusEvaluation.Completed) {
+                    pillController.hide()
+                    lockOverlayController.hide()
+                    currentSnapshot = null
+                    FocusTimerCoordinator.handleCompletedSession(
+                        context = this@FocusTimerService,
+                        completed = eval,
+                        sourceTag = "FocusTimerService"
+                    )
+                    if (!dailyLimitActive) {
+                        stopServiceCleanly()
+                        break
+                    }
+                    eval = FocusEvaluation.Idle
+                }
+
+                if (eval is FocusEvaluation.Idle) {
+                    currentSnapshot = null
+                    if (lastScheduledTransitionElapsedMs != 0L) {
+                        lastScheduledTransitionElapsedMs = 0L
                         FocusAlarmScheduler.cancelTransitionWakeup(this@FocusTimerService)
+                    }
+                    if (!dailyLimitActive) {
                         pillController.hide()
+                        lockOverlayController.hide()
                         stopServiceCleanly()
                         break
                     }
+                }
 
-                    is FocusEvaluation.Completed -> {
-                        pillController.hide()
-                        FocusTimerCoordinator.handleCompletedSession(
-                            context = this@FocusTimerService,
-                            completed = eval,
-                            sourceTag = "FocusTimerService"
+                val snapshot = (eval as? FocusEvaluation.Running)?.snapshot
+                if (snapshot != null) {
+                    val previousSnapshot = currentSnapshot
+                    currentSnapshot = snapshot
+                    if (previousSnapshot != null && previousSnapshot.isOnBreak != snapshot.isOnBreak) {
+                        val event = if (snapshot.isOnBreak) "BREAK_START" else "BREAK_END"
+                        Log.i(
+                            FocusTimerCoordinator.LOG_TAG,
+                            "$event source=FocusTimerService remainingFocusMs=${snapshot.focusRemainingMs}"
                         )
-                        stopServiceCleanly()
-                        break
                     }
 
-                    is FocusEvaluation.Running -> {
-                        val previousSnapshot = currentSnapshot
-                        val snapshot = eval.snapshot
-                        currentSnapshot = snapshot
-
-                        if (previousSnapshot != null && previousSnapshot.isOnBreak != snapshot.isOnBreak) {
-                            val event = if (snapshot.isOnBreak) "BREAK_START" else "BREAK_END"
-                            Log.i(
-                                FocusTimerCoordinator.LOG_TAG,
-                                "$event source=FocusTimerService remainingFocusMs=${snapshot.focusRemainingMs}"
-                            )
+                    if (snapshot.isPaused || snapshot.nextTransitionElapsedMs <= 0L) {
+                        if (lastScheduledTransitionElapsedMs != 0L) {
+                            lastScheduledTransitionElapsedMs = 0L
+                            FocusAlarmScheduler.cancelTransitionWakeup(this@FocusTimerService)
                         }
+                    } else if (lastScheduledTransitionElapsedMs != snapshot.nextTransitionElapsedMs) {
+                        lastScheduledTransitionElapsedMs = snapshot.nextTransitionElapsedMs
+                        FocusAlarmScheduler.scheduleTransitionWakeup(
+                            this@FocusTimerService,
+                            snapshot.nextTransitionElapsedMs
+                        )
+                    }
+                }
 
-                        if (snapshot.isPaused || snapshot.nextTransitionElapsedMs <= 0L) {
-                            if (lastScheduledTransitionElapsedMs != 0L) {
-                                lastScheduledTransitionElapsedMs = 0L
-                                FocusAlarmScheduler.cancelTransitionWakeup(this@FocusTimerService)
-                            }
-                        } else if (lastScheduledTransitionElapsedMs != snapshot.nextTransitionElapsedMs) {
-                            lastScheduledTransitionElapsedMs = snapshot.nextTransitionElapsedMs
-                            FocusAlarmScheduler.scheduleTransitionWakeup(
-                                this@FocusTimerService,
-                                snapshot.nextTransitionElapsedMs
-                            )
-                        }
+                val isInteractive = powerManager?.isInteractive != false
+                if (!isInteractive) {
+                    foregroundMonitor.resetTracking()
+                    pillController.hide()
+                    lockOverlayController.hide()
+                    updateOngoingNotificationIfNeeded(snapshot, dailyLimitActive)
 
-                        val isInteractive = powerManager?.isInteractive != false
-                        if (isInteractive) {
-                            updateOngoingNotificationIfNeeded(snapshot)
-                            if (!app.isAppInForeground.value) {
-                                pillController.showOrUpdate(snapshot)
-                            } else {
-                                pillController.hide()
-                            }
-                        } else {
-                            pillController.hide()
-                        }
-
+                    if (snapshot != null && !snapshot.isPaused) {
                         val remaining = snapshot.displayRemainingMs.coerceAtLeast(1L)
-                        val waitMs = if (snapshot.isPaused) {
-                            60_000L
-                        } else if (isInteractive) {
-                            val mod = remaining % 1_000L
-                            val untilNextSecond = if (mod == 0L) 1_000L else mod
-                            (untilNextSecond + 25L).coerceAtMost(remaining + 25L)
-                        } else {
-                            remaining.coerceIn(1_000L, 60_000L)
-                        }
+                        val waitMs = remaining.coerceIn(1_000L, 60_000L)
                         withTimeoutOrNull(waitMs) {
                             wakeSignal.receive()
                         }
+                    } else {
+                        wakeSignal.receive()
                     }
+                    continue
+                }
+
+                val nowMs = app.deviceClock.nowEpochMs()
+                val overlayShowing = lockOverlayController.isShowing
+                val pollResult = foregroundMonitor.poll(
+                    nowEpochMs = nowMs,
+                    attributeElapsed = !overlayShowing && !app.isAppInForeground.value
+                )
+
+                val decision = if (pollResult != null) {
+                    val fgPkg = pollResult.currentPackage
+                    if (fgPkg != lastLoggedForegroundPkg) {
+                        lastLoggedForegroundPkg = fgPkg
+                        Log.i(FocusTimerCoordinator.LOG_TAG, "FG_SWITCH pkg=$fgPkg")
+                    }
+                    val fgMeta = fgPkg?.let { foregroundMonitor.resolvePackageMetadata(it) }
+                    app.repository.evaluateForegroundAndRecordUsage(
+                        foregroundPackage = fgPkg,
+                        foregroundHasLauncherIcon = fgMeta?.hasLauncherIcon ?: false,
+                        alwaysAllowedPackages = foregroundMonitor.alwaysAllowedPackages(nowMs),
+                        attributionDeltasMs = pollResult.attributionDeltasMs
+                    )
+                } else {
+                    MonitorDecision.AllowUnmonitored
+                }
+
+                when (decision) {
+                    is MonitorDecision.ShowFocusLock -> {
+                        val overlayKey = "FocusLock:${decision.packageName}"
+                        val overlayChanged = lastLoggedOverlayKey != overlayKey
+                        if (overlayChanged) {
+                            lastLoggedOverlayKey = overlayKey
+                            cachedOverlayAppLabel = foregroundMonitor.resolvePackageMetadata(decision.packageName).label
+                            cachedOverlayTaskSummary = app.repository.getSessionTaskSummary()
+                            Log.i(FocusTimerCoordinator.LOG_TAG, "OVERLAY_SHOW $overlayKey")
+                        }
+                        val appLabel = cachedOverlayAppLabel
+                            ?: foregroundMonitor.resolvePackageMetadata(decision.packageName).label
+                        val activeTaskTitle = cachedOverlayTaskSummary
+                        pillController.hide()
+                        lockOverlayController.showOrUpdate(
+                            ActiveLockOverlay.FocusLock(
+                                packageName = decision.packageName,
+                                appName = appLabel,
+                                snapshot = decision.snapshot,
+                                activeTaskTitle = activeTaskTitle,
+                                emergencyStatus = decision.emergencyStatus
+                            )
+                        )
+                    }
+
+                    is MonitorDecision.ShowLimitReached -> {
+                        val overlayKey = "LimitReached:${decision.packageName}"
+                        if (lastLoggedOverlayKey != overlayKey) {
+                            lastLoggedOverlayKey = overlayKey
+                            cachedOverlayAppLabel = foregroundMonitor.resolvePackageMetadata(decision.packageName).label
+                            Log.i(FocusTimerCoordinator.LOG_TAG, "OVERLAY_SHOW $overlayKey")
+                        }
+                        val appLabel = cachedOverlayAppLabel
+                            ?: foregroundMonitor.resolvePackageMetadata(decision.packageName).label
+                        pillController.hide()
+                        lockOverlayController.showOrUpdate(
+                            ActiveLockOverlay.LimitReached(
+                                packageName = decision.packageName,
+                                appName = appLabel,
+                                usedMs = decision.usedMs,
+                                limitMs = decision.limitMs,
+                                emergencyStatus = decision.emergencyStatus
+                            )
+                        )
+                    }
+
+                    MonitorDecision.AllowUnmonitored,
+                    is MonitorDecision.AllowCountingDailyUsage,
+                    is MonitorDecision.AllowOvertimeUnlocked -> {
+                        if (lastLoggedOverlayKey != null) {
+                            Log.i(FocusTimerCoordinator.LOG_TAG, "OVERLAY_HIDE prev=$lastLoggedOverlayKey")
+                            lastLoggedOverlayKey = null
+                            cachedOverlayAppLabel = null
+                            cachedOverlayTaskSummary = null
+                        }
+                        lockOverlayController.hide()
+                        val lockInOnTop = app.isAppInForeground.value ||
+                            pollResult?.currentPackage == packageName
+                        if (snapshot != null && !lockInOnTop) {
+                            pillController.showOrUpdate(snapshot)
+                        } else {
+                            pillController.hide()
+                        }
+                    }
+                }
+
+                updateOngoingNotificationIfNeeded(snapshot, dailyLimitActive)
+
+                val hasUsagePermission = PermissionChecker.hasUsageStatsPermission(this@FocusTimerService)
+                val shouldPollFast = hasUsagePermission &&
+                    (dailyLimitActive || (snapshot != null && !snapshot.isOnBreak))
+                val waitMs = when {
+                    shouldPollFast -> SystemDConfig.MONITOR_POLL_INTERVAL_MS
+                    snapshot != null && !snapshot.isPaused -> {
+                        val remaining = snapshot.displayRemainingMs.coerceAtLeast(1L)
+                        val mod = remaining % 1_000L
+                        val untilNextSecond = if (mod == 0L) 1_000L else mod
+                        (untilNextSecond + 25L).coerceAtMost(remaining + 25L)
+                    }
+                    snapshot != null -> 60_000L
+                    else -> 60_000L
+                }
+                withTimeoutOrNull(waitMs) {
+                    wakeSignal.receive()
                 }
             }
         }
     }
 
-    private fun updateOngoingNotificationIfNeeded(snapshot: FocusTimerSnapshot) {
-        val displaySeconds = FocusSessionMath.ceilSeconds(snapshot.displayRemainingMs)
-        val key = "${snapshot.isOnBreak}:${snapshot.isPaused}:${snapshot.isStrictMode}:$displaySeconds:${snapshot.breaksRemaining}"
+    private fun updateOngoingNotificationIfNeeded(
+        snapshot: FocusTimerSnapshot?,
+        dailyLimitActive: Boolean
+    ) {
+        val displaySeconds = snapshot?.let { FocusSessionMath.ceilSeconds(it.displayRemainingMs) } ?: -1L
+        val key = "${snapshot?.isOnBreak}:${snapshot?.isPaused}:${snapshot?.isStrictMode}:$displaySeconds:${snapshot?.breaksRemaining}:$dailyLimitActive"
         if (key == lastNotificationKey) return
         lastNotificationKey = key
 
@@ -183,7 +365,7 @@ class FocusTimerService : LifecycleService() {
             val nm = getSystemService(NotificationManager::class.java) ?: return
             nm.notify(
                 FocusNotifications.NOTIFICATION_ONGOING_ID,
-                FocusNotifications.buildOngoingNotification(this, snapshot)
+                FocusNotifications.buildOngoingNotification(this, snapshot, dailyLimitActive)
             )
         } catch (_: SecurityException) {
             // Safe ignore if notification permission is missing.
@@ -216,10 +398,22 @@ class FocusTimerService : LifecycleService() {
         stopSelf()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        Log.i(FocusTimerCoordinator.LOG_TAG, "SERVICE_TASK_REMOVED")
+        if (currentSnapshot != null || isDailyLimitMonitorActive) {
+            tryStart(applicationContext)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         loopJob?.cancel()
         runCatching { unregisterReceiver(screenReceiver) }
+        lockOverlayController.hide()
         pillController.hide()
+        if (::foregroundMonitor.isInitialized) {
+            foregroundMonitor.resetTracking()
+        }
         super.onDestroy()
     }
 

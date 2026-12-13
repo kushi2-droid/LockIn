@@ -48,11 +48,13 @@ object FocusNotifications {
 
     fun buildOngoingNotification(
         context: Context,
-        snapshot: FocusTimerSnapshot?
+        snapshot: FocusTimerSnapshot?,
+        dailyLimitActive: Boolean = false
     ): Notification {
         ensureChannels(context)
         val contentIntent = mainPendingIntent(context, requestCode = 101)
         val title = when {
+            snapshot == null && dailyLimitActive -> "LockIn · Daily limit monitor"
             snapshot == null -> "LockIn · Focus timer active"
             snapshot.isOnBreak -> "LockIn · Break (${FocusSessionMath.formatMmSs(snapshot.breakRemainingMs)})"
             snapshot.isPaused -> "LockIn · Paused (${FocusSessionMath.formatMmSs(snapshot.focusRemainingMs)})"
@@ -60,6 +62,7 @@ object FocusNotifications {
         }
         val modeLabel = if (snapshot?.isStrictMode == true) "Strict" else "Normal"
         val text = when {
+            snapshot == null && dailyLimitActive -> "Watching blocked apps against today's limit"
             snapshot == null -> "Checking saved session state"
             snapshot.isOnBreak -> "Apps unlocked until break ends"
             snapshot.isPaused -> "$modeLabel mode · Tap to resume"

@@ -10,6 +10,8 @@ data class AppRuleEntity(
     val appName: String,
     val blacklisted: Boolean = false,
     val whitelisted: Boolean = false,
+    val pendingBlacklisted: Boolean? = null,
+    val pendingWhitelisted: Boolean? = null,
     val updatedAtEpochMs: Long = System.currentTimeMillis()
 )
 
@@ -18,12 +20,18 @@ data class AppSettingsEntity(
     @PrimaryKey val id: Int = SINGLETON_ID,
     val ruleMode: RuleMode = RuleMode.BLACKLIST,
     val dailyLimitMinutes: Int = 0,
+    val deferredRuleEffectiveDate: String? = null,
+    val pendingRuleModeName: String? = null,
+    val pendingDailyLimitMinutes: Int? = null,
     val demoMode: Boolean = false,
     val studentName: String = "",
     val parentPhone: String = "",
     val parentAlertsEnabled: Boolean = false,
     val parentSmsSubscriptionId: Int = -1
 ) {
+    fun pendingRuleModeOrNull(): RuleMode? =
+        pendingRuleModeName?.let { name -> RuleMode.entries.firstOrNull { it.name == name } }
+
     companion object {
         const val SINGLETON_ID = 1
     }
@@ -58,6 +66,7 @@ data class TimerStateEntity(
     val emergencyExitUntilElapsedMs: Long = 0L,
     val emergencyCooldownUntilEpochMs: Long = 0L,
     val emergencyCooldownUntilElapsedMs: Long = 0L,
+    val emergencyBootCount: Int = -1,
     val lastSmsEpochMs: Long = 0L
 ) {
     companion object {

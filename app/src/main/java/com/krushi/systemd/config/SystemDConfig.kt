@@ -21,6 +21,8 @@ object SystemDConfig {
     const val PARENT_SMS_COOLDOWN_MS = 24 * 60 * 60_000L
 
     const val PROOF_VERIFIED_BANNER_MS = 1_500L
+    const val MONITOR_POLL_INTERVAL_MS = 120L
+    const val USAGE_SAVE_INTERVAL_MS = 2_000L
     const val OVERTIME_SAVE_INTERVAL_MS = 3_000L
 
     // Demo mode durations (milliseconds)
@@ -92,4 +94,9 @@ object SystemDConfig {
 
     fun parentSmsThresholdMs(demoMode: Boolean): Long =
         if (demoMode) DEMO_PARENT_SMS_TRIGGER_MS else PARENT_SMS_TRIGGER_MS
+
+    fun dailyLimitThresholdMs(dailyLimitMinutes: Int, demoMode: Boolean): Long {
+        if (dailyLimitMinutes <= 0) return 0L
+        return if (demoMode) DEMO_DAILY_LIMIT_MS else dailyLimitMinutes * 60_000L
+    }
 }

@@ -71,7 +71,11 @@ fun PermissionChecklistScreen(
                 )
             } ?: false
             if (!canShowRationale) {
-                actionFeedback = "Notification permission denied. You can enable it later in App Info."
+                if (!PermissionChecker.openNotificationSettings(context)) {
+                    actionFeedback = "Notification permission denied. Enable it in App Info."
+                } else {
+                    actionFeedback = "Turn on Notifications in the settings screen that opened."
+                }
             }
         } else {
             actionFeedback = null
@@ -124,6 +128,16 @@ fun PermissionChecklistScreen(
                 total = PermissionChecklistState.REQUIRED_TOTAL.toLong(),
                 filledColor = if (state.canContinue) LockInColors.Green else LockInColors.Orange
             )
+        }
+
+        if (actionFeedback != null) {
+            MatteCard(borderColor = LockInColors.Red) {
+                Text(
+                    text = actionFeedback.orEmpty(),
+                    color = LockInColors.Red,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
 
         // Honest friction notice per SKILL.md
@@ -243,16 +257,6 @@ fun PermissionChecklistScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
-        }
-
-        if (actionFeedback != null) {
-            MatteCard(borderColor = LockInColors.Red) {
-                Text(
-                    text = actionFeedback.orEmpty(),
-                    color = LockInColors.Red,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
         }
 
         MattePrimaryButton(

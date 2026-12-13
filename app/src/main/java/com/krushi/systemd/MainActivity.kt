@@ -64,7 +64,7 @@ private fun LockInRoot() {
         factory = TasksViewModel.Factory(app.repository)
     )
     val rulesViewModel: RulesViewModel = viewModel(
-        factory = RulesViewModel.Factory(app.repository, app.installedAppsProvider)
+        factory = RulesViewModel.Factory(app, app.repository, app.installedAppsProvider)
     )
 
     val settings by app.repository.observeSettings().collectAsStateWithLifecycle(

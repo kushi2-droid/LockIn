@@ -13,11 +13,17 @@ interface RuleDao {
     @Query("SELECT * FROM app_rules ORDER BY appName ASC")
     fun observeAllRules(): Flow<List<AppRuleEntity>>
 
+    @Query("SELECT * FROM app_rules")
+    suspend fun getAllRules(): List<AppRuleEntity>
+
     @Query("SELECT * FROM app_rules WHERE packageName = :packageName")
     suspend fun getRule(packageName: String): AppRuleEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRule(rule: AppRuleEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRules(rules: List<AppRuleEntity>)
 
     @Query("SELECT * FROM app_settings WHERE id = ${AppSettingsEntity.SINGLETON_ID}")
     fun observeSettings(): Flow<AppSettingsEntity?>

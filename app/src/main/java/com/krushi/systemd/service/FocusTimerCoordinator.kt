@@ -19,10 +19,21 @@ object FocusTimerCoordinator {
         allowServiceStart: Boolean
     ): FocusEvaluation {
         val app = context.applicationContext as LockInApplication
+        app.repository.promotePendingRulesIfNeeded()
         val eval = app.repository.syncTimerState()
+        val settings = app.repository.getSettings()
         when (eval) {
             FocusEvaluation.Idle -> {
                 FocusAlarmScheduler.cancelTransitionWakeup(app)
+                if (settings.dailyLimitMinutes > 0 && allowServiceStart) {
+                    val started = FocusTimerService.tryStart(app)
+                    if (!started) {
+                        Log.w(
+                            LOG_TAG,
+                            "Background FGS start blocked in $sourceTag (daily limit monitor); will recover on next app open."
+                        )
+                    }
+                }
             }
 
             is FocusEvaluation.Running -> {
@@ -52,6 +63,9 @@ object FocusTimerCoordinator {
 
             is FocusEvaluation.Completed -> {
                 handleCompletedSession(app, eval, sourceTag)
+                if (settings.dailyLimitMinutes > 0 && allowServiceStart) {
+                    FocusTimerService.tryStart(app)
+                }
             }
         }
         return eval
