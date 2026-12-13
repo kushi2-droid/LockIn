@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.systemd"
+    namespace = "com.krushi.systemd"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.systemd"
+        applicationId = "com.krushi.systemd"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
@@ -33,6 +33,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -44,6 +45,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

@@ -1,0 +1,68 @@
+package com.krushi.systemd.config
+
+import kotlin.math.floor
+
+/**
+ * Single source of truth for all LockIn time values, thresholds, and demo-mode overrides.
+ */
+object SystemDConfig {
+    const val MIN_SESSION_MINUTES = 25
+    val SESSION_PRESETS_MINUTES = listOf(25, 45, 60, 90)
+    const val MAX_BREAK_RATIO = 0.20
+
+    // Normal mode durations (milliseconds)
+    const val EARLY_PROOF_FOCUS_THRESHOLD_MS = 25 * 60_000L
+    const val EMERGENCY_EXIT_HOLD_MS = 10_000L
+    const val EMERGENCY_EXIT_UNLOCK_MS = 5 * 60_000L
+    const val EMERGENCY_EXIT_COOLDOWN_MS = 5 * 60_000L
+
+    const val OVERTIME_WARNING_MS = 8 * 60_000L
+    const val PARENT_SMS_TRIGGER_MS = 10 * 60_000L
+    const val PARENT_SMS_COOLDOWN_MS = 24 * 60 * 60_000L
+
+    const val PROOF_VERIFIED_BANNER_MS = 1_500L
+    const val OVERTIME_SAVE_INTERVAL_MS = 3_000L
+
+    // Demo mode durations (milliseconds)
+    const val DEMO_TAP_COUNT = 5
+    const val DEMO_SHORT_PRESET_MS = 15_000L
+    const val DEMO_LONG_PRESET_MS = 60_000L
+    const val DEMO_EARLY_PROOF_THRESHOLD_MS = 5_000L
+    const val DEMO_DAILY_LIMIT_MS = 20_000L
+    const val DEMO_OVERTIME_WARNING_MS = 8_000L
+    const val DEMO_PARENT_SMS_TRIGGER_MS = 20_000L
+
+    // Waking-years metric constants
+    const val WAKING_HOURS_PER_DAY = 16.0
+    const val WAKING_LIFE_PROJECTION_YEARS = 50.0
+    const val WAKING_YEARS_WINDOW_DAYS = 7
+
+    fun sessionDurationMs(presetMinutes: Int, demoMode: Boolean): Long {
+        require(presetMinutes >= MIN_SESSION_MINUTES) {
+            "Focus session minimum is $MIN_SESSION_MINUTES minutes."
+        }
+        return if (demoMode) {
+            if (presetMinutes == MIN_SESSION_MINUTES) DEMO_SHORT_PRESET_MS else DEMO_LONG_PRESET_MS
+        } else {
+            presetMinutes * 60_000L
+        }
+    }
+
+    fun maxTotalBreakMs(sessionDurationMs: Long): Long {
+        require(sessionDurationMs > 0L)
+        return floor(sessionDurationMs * MAX_BREAK_RATIO).toLong()
+    }
+
+    fun allowsEarlyProofUnlock(presetMinutes: Int): Boolean = presetMinutes > MIN_SESSION_MINUTES
+
+    fun earlyProofFocusThresholdMs(presetMinutes: Int, demoMode: Boolean): Long? {
+        if (!allowsEarlyProofUnlock(presetMinutes)) return null
+        return if (demoMode) DEMO_EARLY_PROOF_THRESHOLD_MS else EARLY_PROOF_FOCUS_THRESHOLD_MS
+    }
+
+    fun overtimeWarningThresholdMs(demoMode: Boolean): Long =
+        if (demoMode) DEMO_OVERTIME_WARNING_MS else OVERTIME_WARNING_MS
+
+    fun parentSmsThresholdMs(demoMode: Boolean): Long =
+        if (demoMode) DEMO_PARENT_SMS_TRIGGER_MS else PARENT_SMS_TRIGGER_MS
+}

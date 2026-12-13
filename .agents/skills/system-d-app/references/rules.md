@@ -49,7 +49,7 @@ Phone dialer, emergency calls, launcher, keyboard, camera and file picker during
 
 ## Parent alert
 - Off by default. The student enters the number and sees the exact message before turning it on.
-- Message: "System D: [Name] used locked apps for 10 minutes after the daily limit."
+- Message: "LockIn: [Name] used locked apps for 10 minutes after the daily limit."
 - Sent on the default SMS SIM (`SubscriptionManager.getDefaultSmsSubscriptionId()`). If none is set, ask the student to choose a SIM when turning alerts on.
 - API 31 and up: `context.getSystemService(SmsManager::class.java).createForSubscriptionId(subId)`. API 29 and 30: `SmsManager.getSmsManagerForSubscriptionId(subId)`. Never `SmsManager.getDefault()`.
 - Needs mobile signal. Show in the app if sending failed.
@@ -59,10 +59,11 @@ Phone dialer, emergency calls, launcher, keyboard, camera and file picker during
 - Waking years = (daily hours / 16) x 50. Waking-life share = daily hours / 16.
 - Check value: 3h 30m a day gives 10.9 years and 22%.
 - With under 7 days of data, show how many days the figure is based on.
+- Always show the basis next to the figure: "at [daily average] a day, over 50 years".
 
 ## Time report
 - Export button on the Reality screen. PNG to MediaStore.Images, PDF to MediaStore.Downloads.
-- Shows: date range, waking years, daily average per app, focus time **this week**, tasks done, proofs accepted, parent alerts sent.
+- Shows: LockIn report title, date range, waking years, daily average per app, focus time **this week**, tasks done, proofs accepted, parent alerts sent.
 - Label every figure as daily or weekly.
 
 ## Saved state
