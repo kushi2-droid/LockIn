@@ -7,21 +7,33 @@ enum class ForegroundEventType {
 
 data class ForegroundEventRecord(
     val packageName: String,
+    val className: String? = null,
     val type: ForegroundEventType,
+    val timestampMs: Long
+)
+
+data class ForegroundEntryEvent(
+    val packageName: String,
+    val className: String?,
     val timestampMs: Long
 )
 
 data class ForegroundPollResult(
     val currentPackage: String?,
-    val attributionDeltasMs: Map<String, Long>
+    val currentClassName: String? = null,
+    val attributionDeltasMs: Map<String, Long>,
+    val newlyResumedEntries: List<ForegroundEntryEvent> = emptyList()
 )
 
 /**
- * Pure timestamp-ordered state machine that tracks the active foreground package and attributes
- * elapsed foreground durations from [ACTIVITY_RESUMED] and [ACTIVITY_PAUSED] usage events.
+ * Pure timestamp-ordered state machine that tracks every [ACTIVITY_RESUMED] and [ACTIVITY_PAUSED]
+ * usage event so even rapid open-and-close transitions trigger entry checks alongside duration attribution.
  */
 class ForegroundEventTracker {
     var currentForegroundPackage: String? = null
+        private set
+
+    var currentForegroundClass: String? = null
         private set
 
     var lastTickEpochMs: Long = 0L
@@ -31,13 +43,14 @@ class ForegroundEventTracker {
 
     fun reset() {
         currentForegroundPackage = null
+        currentForegroundClass = null
         lastTickEpochMs = 0L
         seenRecentEvents.clear()
     }
 
     /**
      * Advances the tracker to [nowMs], deduplicating overlapping event queries so delayed
-     * [UsageStatsManager] event flushes are still caught once without double counting.
+     * [UsageStatsManager] event flushes are caught once without double counting.
      */
     fun processEvents(
         events: List<ForegroundEventRecord>,
@@ -49,26 +62,37 @@ class ForegroundEventTracker {
 
         val unseen = events.filter { seenRecentEvents.add(it) }
         val sorted = if (unseen.size > 1) unseen.sortedBy { it.timestampMs } else unseen
+        val entries = ArrayList<ForegroundEntryEvent>()
 
         if (lastTickEpochMs <= 0L) {
             for (event in sorted) {
+                if (event.type == ForegroundEventType.ACTIVITY_RESUMED) {
+                    entries.add(ForegroundEntryEvent(event.packageName, event.className, event.timestampMs))
+                }
                 applyTransition(event)
             }
             lastTickEpochMs = nowMs
             return ForegroundPollResult(
                 currentPackage = currentForegroundPackage,
-                attributionDeltasMs = emptyMap()
+                currentClassName = currentForegroundClass,
+                attributionDeltasMs = emptyMap(),
+                newlyResumedEntries = entries
             )
         }
 
         if (nowMs < lastTickEpochMs) {
             lastTickEpochMs = nowMs
             for (event in sorted) {
+                if (event.type == ForegroundEventType.ACTIVITY_RESUMED) {
+                    entries.add(ForegroundEntryEvent(event.packageName, event.className, event.timestampMs))
+                }
                 applyTransition(event)
             }
             return ForegroundPollResult(
                 currentPackage = currentForegroundPackage,
-                attributionDeltasMs = emptyMap()
+                currentClassName = currentForegroundClass,
+                attributionDeltasMs = emptyMap(),
+                newlyResumedEntries = entries
             )
         }
 
@@ -76,6 +100,9 @@ class ForegroundEventTracker {
         val deltas = LinkedHashMap<String, Long>()
 
         for (event in sorted) {
+            if (event.type == ForegroundEventType.ACTIVITY_RESUMED) {
+                entries.add(ForegroundEntryEvent(event.packageName, event.className, event.timestampMs))
+            }
             val eventTime = event.timestampMs.coerceIn(cursor, nowMs)
             val prevPkg = currentForegroundPackage
             if (attributeElapsed && prevPkg != null && eventTime > cursor) {
@@ -93,7 +120,9 @@ class ForegroundEventTracker {
         lastTickEpochMs = nowMs
         return ForegroundPollResult(
             currentPackage = currentForegroundPackage,
-            attributionDeltasMs = deltas
+            currentClassName = currentForegroundClass,
+            attributionDeltasMs = deltas,
+            newlyResumedEntries = entries
         )
     }
 
@@ -101,11 +130,13 @@ class ForegroundEventTracker {
         when (event.type) {
             ForegroundEventType.ACTIVITY_RESUMED -> {
                 currentForegroundPackage = event.packageName
+                currentForegroundClass = event.className
             }
 
             ForegroundEventType.ACTIVITY_PAUSED -> {
                 if (currentForegroundPackage == event.packageName) {
                     currentForegroundPackage = null
+                    currentForegroundClass = null
                 }
             }
         }

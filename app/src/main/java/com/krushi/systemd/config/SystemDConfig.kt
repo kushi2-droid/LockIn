@@ -25,9 +25,22 @@ object SystemDConfig {
     const val SMS_RETRY_COOLDOWN_MS = 60_000L
 
     val isDemoBuildEnabled: Boolean
-        get() = false
+        get() = BuildConfig.DEBUG
 
-    fun effectiveDemoMode(savedDemoMode: Boolean): Boolean = false
+    val isDebugLogEnabled: Boolean
+        get() = BuildConfig.DEBUG
+
+    fun effectiveDemoMode(savedDemoMode: Boolean): Boolean =
+        isDemoBuildEnabled && savedDemoMode
+
+    const val TEST_LOG_MAX_BYTES = 2L * 1024L * 1024L
+    const val TEST_LOG_RETENTION_DAYS = 7L
+
+    val PAUSE_LIMIT_PRESETS_MINUTES = listOf(10, 15, 20)
+    const val DEFAULT_PAUSE_LIMIT_MINUTES = 15
+    const val PAUSE_WARNING_BEFORE_END_MS = 2 * 60_000L
+    const val DEMO_PAUSE_LIMIT_MS = 10_000L
+    const val DEMO_PAUSE_WARNING_BEFORE_END_MS = 5_000L
 
     const val OCR_MIN_WORDS = 15
     const val OCR_KEYWORD_CHECK_ENABLED = true
@@ -35,7 +48,7 @@ object SystemDConfig {
     const val PROOF_MAX_PDF_PAGES_FOR_OCR = 3
 
     const val PROOF_VERIFIED_BANNER_MS = 1_500L
-    const val MONITOR_POLL_INTERVAL_MS = 120L
+    const val MONITOR_POLL_INTERVAL_MS = 75L
     const val USAGE_SAVE_INTERVAL_MS = 2_000L
     const val OVERTIME_SAVE_INTERVAL_MS = 3_000L
 
@@ -113,4 +126,13 @@ object SystemDConfig {
         if (dailyLimitMinutes <= 0) return 0L
         return if (demoMode) DEMO_DAILY_LIMIT_MS else dailyLimitMinutes * 60_000L
     }
+
+    fun pauseLimitThresholdMs(pauseLimitMinutes: Int, demoMode: Boolean): Long {
+        if (demoMode) return DEMO_PAUSE_LIMIT_MS
+        val sanitized = pauseLimitMinutes.coerceAtLeast(PAUSE_LIMIT_PRESETS_MINUTES.first())
+        return sanitized * 60_000L
+    }
+
+    fun pauseWarningBeforeEndMs(demoMode: Boolean): Long =
+        if (demoMode) DEMO_PAUSE_WARNING_BEFORE_END_MS else PAUSE_WARNING_BEFORE_END_MS
 }

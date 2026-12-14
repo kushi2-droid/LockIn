@@ -19,8 +19,27 @@ object AlwaysAllowedApps {
         "com.android.settings",
         "com.android.phone",
         "com.android.server.telecom",
-        "com.android.incallui"
+        "com.android.incallui",
+        "com.android.systemui"
     )
+
+    private val protectedActivityClassMarkers = listOf(
+        "keyguard",
+        "biometric",
+        "confirmdevicecredential",
+        "chooseLock",
+        "proxybillingactivity",
+        "billingactivity",
+        "inappbilling"
+    )
+
+    fun isProtectedActivity(className: String?): Boolean {
+        val clean = className?.trim()?.lowercase() ?: return false
+        if (clean.isEmpty()) return false
+        return protectedActivityClassMarkers.any { marker ->
+            clean.contains(marker.lowercase())
+        }
+    }
 
     fun resolvePermanent(context: Context): Set<String> {
         val pm = context.packageManager
@@ -65,6 +84,10 @@ object AlwaysAllowedApps {
         imm?.enabledInputMethodList?.forEach { allowed.add(it.packageName) }
         imm?.inputMethodList?.forEach { allowed.add(it.packageName) }
 
+        // Payment apps & NFC tap-to-pay services resolved from Android OS (never hardcoded guesses).
+        resolveMatching(pm, Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")), allowed)
+        resolveMatchingServices(pm, Intent("android.nfc.cardemulation.action.HOST_APDU_SERVICE"), allowed)
+
         return allowed
     }
 
@@ -78,7 +101,19 @@ object AlwaysAllowedApps {
         allowed.add("com.google.android.documentsui")
         resolveMatching(pm, Intent(MediaStore.ACTION_IMAGE_CAPTURE), allowed)
         resolveMatching(pm, Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf"), allowed)
+        resolveMatching(pm, Intent(Intent.ACTION_CHOOSER), allowed)
         return allowed
+    }
+
+    fun resolveLaunchers(context: Context): Set<String> {
+        val pm = context.packageManager
+        val launchers = LinkedHashSet<String>()
+        resolveMatching(
+            pm,
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            launchers
+        )
+        return launchers
     }
 
     private fun resolveDefaultAndMatching(
@@ -110,6 +145,18 @@ object AlwaysAllowedApps {
         runCatching {
             pm.queryIntentActivities(intent, 0).forEach { info ->
                 info.activityInfo?.packageName?.let { out.add(it) }
+            }
+        }
+    }
+
+    private fun resolveMatchingServices(
+        pm: PackageManager,
+        intent: Intent,
+        out: MutableSet<String>
+    ) {
+        runCatching {
+            pm.queryIntentServices(intent, 0).forEach { info ->
+                info.serviceInfo?.packageName?.let { out.add(it) }
             }
         }
     }

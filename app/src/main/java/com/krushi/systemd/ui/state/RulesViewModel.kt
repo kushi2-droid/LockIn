@@ -1,6 +1,7 @@
 package com.krushi.systemd.ui.state
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -14,6 +15,8 @@ import com.krushi.systemd.data.model.RuleEngine
 import com.krushi.systemd.data.model.RuleMode
 import com.krushi.systemd.data.model.RuleUpdateOutcome
 import com.krushi.systemd.data.repository.LockInRepository
+import com.krushi.systemd.logging.DebugMonitorLogger
+import com.krushi.systemd.logging.DebugTestLogSummary
 import com.krushi.systemd.service.FocusTimerCoordinator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,7 +59,11 @@ data class RulesUiState(
     val parentSmsSubscriptionId: Int = -1,
     val lastSmsStatus: String = "",
     val lastSmsStatusDetail: String = "",
-    val lastSmsStatusEpochMs: Long = 0L
+    val lastSmsStatusEpochMs: Long = 0L,
+    val pauseSmsStatus: String = "",
+    val pauseSmsStatusDetail: String = "",
+    val pauseSmsStatusEpochMs: Long = 0L,
+    val debugLogSummary: DebugTestLogSummary = DebugTestLogSummary()
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -88,7 +95,8 @@ class RulesViewModel(
         repository.observeAllRules(),
         repository.observeTimerState(),
         todayUsageFlow,
-        deferralNoticeFlow
+        deferralNoticeFlow,
+        DebugMonitorLogger.summary
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val installed = values[0] as List<InstalledAppInfo>
@@ -100,6 +108,7 @@ class RulesViewModel(
         val timerState = values[5] as com.krushi.systemd.data.local.entity.TimerStateEntity
         val todayUsage = values[6] as DailyUsageEntity
         val notice = values[7] as String?
+        val logSummary = values[8] as DebugTestLogSummary
 
         val alwaysAllowedSet = installed
             .asSequence()
@@ -185,7 +194,11 @@ class RulesViewModel(
             parentSmsSubscriptionId = settings.parentSmsSubscriptionId,
             lastSmsStatus = if (effectiveDemo) settings.demoLastSmsStatus else settings.lastSmsStatus,
             lastSmsStatusDetail = if (effectiveDemo) settings.demoLastSmsStatusDetail else settings.lastSmsStatusDetail,
-            lastSmsStatusEpochMs = if (effectiveDemo) settings.demoLastSmsStatusEpochMs else settings.lastSmsStatusEpochMs
+            lastSmsStatusEpochMs = if (effectiveDemo) settings.demoLastSmsStatusEpochMs else settings.lastSmsStatusEpochMs,
+            pauseSmsStatus = if (effectiveDemo) settings.demoPauseSmsStatus else settings.pauseSmsStatus,
+            pauseSmsStatusDetail = if (effectiveDemo) settings.demoPauseSmsStatusDetail else settings.pauseSmsStatusDetail,
+            pauseSmsStatusEpochMs = if (effectiveDemo) settings.demoPauseSmsStatusEpochMs else settings.pauseSmsStatusEpochMs,
+            debugLogSummary = logSummary
         )
     }.stateIn(
         scope = viewModelScope,
@@ -208,12 +221,44 @@ class RulesViewModel(
 
     fun refreshInstalledApps() {
         refreshDateAndPendingRules()
+        refreshDebugLogSummary()
         viewModelScope.launch {
             if (installedAppsFlow.value.isEmpty()) {
                 isLoadingAppsFlow.value = true
             }
             installedAppsFlow.value = appsProvider.loadLaunchableApps()
             isLoadingAppsFlow.value = false
+        }
+    }
+
+    fun refreshDebugLogSummary() {
+        if (!SystemDConfig.isDebugLogEnabled) return
+        viewModelScope.launch {
+            DebugMonitorLogger.refreshSummary(appContext)
+        }
+    }
+
+    fun shareDebugLogs() {
+        if (!SystemDConfig.isDebugLogEnabled) return
+        viewModelScope.launch {
+            val uri = DebugMonitorLogger.getShareableLatestLogUri(appContext) ?: return@launch
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "LockIn debug test log")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, "Share test log").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { appContext.startActivity(chooser) }
+        }
+    }
+
+    fun deleteDebugLogs() {
+        if (!SystemDConfig.isDebugLogEnabled) return
+        viewModelScope.launch {
+            DebugMonitorLogger.deleteAllLogs(appContext)
         }
     }
 

@@ -58,6 +58,7 @@ fun SessionSetupScreen(
     onSelectPreset: (Int) -> Unit,
     onSelectBreakCount: (Int) -> Unit,
     onAdjustBreakMinutes: (Int) -> Unit,
+    onSelectPauseLimit: (Int) -> Unit,
     onSelectStudyApp: (InstalledAppInfo?) -> Unit,
     onQuickTaskTitleChange: (String) -> Unit,
     onAddQuickTask: () -> Unit,
@@ -114,6 +115,14 @@ fun SessionSetupScreen(
                         selected = draft.presetMinutes,
                         onSelect = onSelectPreset
                     )
+                    if (uiState.demoMode) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Demo mode: 25m = 15s, 45/60/90m = 60s. Breaks min 1s.",
+                            color = LockInColors.Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
 
@@ -163,6 +172,32 @@ fun SessionSetupScreen(
                             }
                         }
                     }
+                }
+            }
+
+            item(key = "pause_limit") {
+                MatteCard {
+                    Text(
+                        text = "PAUSE LIMIT (NORMAL MODE)",
+                        color = LockInColors.Ink,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    MatteSegmentedToggle(
+                        options = SystemDConfig.PAUSE_LIMIT_PRESETS_MINUTES.map { it to "${it}M" },
+                        selected = draft.pauseLimitMinutes,
+                        onSelect = onSelectPauseLimit
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = if (uiState.demoMode) {
+                            "Demo mode: 10s total pause limit, 5s warning. Normal mode uses ${draft.pauseLimitMinutes}m total (locked once started)."
+                        } else {
+                            "All pauses in Normal mode share this ${draft.pauseLimitMinutes}m total limit; locked once started."
+                        },
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
 

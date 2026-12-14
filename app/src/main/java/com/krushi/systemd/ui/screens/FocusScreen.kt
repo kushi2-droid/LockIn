@@ -326,12 +326,38 @@ private fun RunningStatusCard(
                 modifier = Modifier.fillMaxWidth()
             )
         } else if (snapshot.isPaused) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = when {
+                    snapshot.isPauseExhausted ->
+                        "Pause limit over (${FocusSessionMath.formatMmSs(snapshot.pauseLimitMs)}) — logged incomplete. Blocked apps stay locked."
+                    snapshot.isPauseWarningActive ->
+                        "Warning: pause limit ends in ${FocusSessionMath.formatMmSs(snapshot.pauseRemainingMs)}."
+                    else ->
+                        "Pause time left: ${FocusSessionMath.formatMmSs(snapshot.pauseRemainingMs)} of ${FocusSessionMath.formatMmSs(snapshot.pauseLimitMs)}."
+                },
+                color = if (snapshot.isPauseWarningActive || snapshot.isPauseExhausted) {
+                    LockInColors.Red
+                } else {
+                    LockInColors.Muted
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
             Spacer(modifier = Modifier.height(12.dp))
             MattePrimaryButton(
-                text = "RESUME FOCUS",
+                text = if (snapshot.isPauseExhausted) "PAUSED · APPS LOCKED" else "RESUME FOCUS",
+                enabled = !snapshot.isPauseExhausted,
                 onClick = onResumeFocus
             )
         } else {
+            if (!snapshot.isStrictMode && snapshot.pauseLimitMs > 0L) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Pause time left: ${FocusSessionMath.formatMmSs(snapshot.pauseRemainingMs)} of ${FocusSessionMath.formatMmSs(snapshot.pauseLimitMs)}",
+                    color = LockInColors.Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             if (!snapshot.isStrictMode) {
                 Spacer(modifier = Modifier.height(12.dp))
                 MatteSecondaryButton(

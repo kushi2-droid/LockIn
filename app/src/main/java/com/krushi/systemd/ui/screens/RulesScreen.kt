@@ -64,6 +64,8 @@ fun RulesScreen(
     onSearchQueryChange: (String) -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenParentAlert: () -> Unit,
+    onShareDebugLogs: () -> Unit,
+    onDeleteDebugLogs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showLimitDialog by rememberSaveable { mutableStateOf(false) }
@@ -179,6 +181,14 @@ fun RulesScreen(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
+                        if (isDemoMode && uiState.dailyLimitMinutes > 0) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Demo mode: limit is 20s, warning at 8s, SMS at 20s overtime.",
+                                color = LockInColors.Muted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                     MatteSecondaryButton(
                         text = "SET LIMIT",
@@ -210,16 +220,25 @@ fun RulesScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(4.dp))
+                        val anySmsFailed = uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED ||
+                            uiState.pauseSmsStatus == OvertimeLogic.SMS_STATUS_FAILED
                         val alertSummary = when {
-                            uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_SENT -> "On · Last SMS confirmed sent"
-                            uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED -> "Not sent: ${uiState.lastSmsStatusDetail.ifBlank { "Delivery failed" }}"
-                            uiState.parentAlertsEnabled && isDemoMode -> "On · Demo mode uses separate test number"
-                            uiState.parentAlertsEnabled -> "On · Sends once at 10m overtime"
-                            else -> "Off by default"
+                            uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_SENT ||
+                                uiState.pauseSmsStatus == OvertimeLogic.SMS_STATUS_SENT ->
+                                "On · Last SMS confirmed sent"
+                            uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED ->
+                                "Overtime SMS failed: ${uiState.lastSmsStatusDetail.ifBlank { "Delivery failed" }}"
+                            uiState.pauseSmsStatus == OvertimeLogic.SMS_STATUS_FAILED ->
+                                "Pause SMS failed: ${uiState.pauseSmsStatusDetail.ifBlank { "Delivery failed" }}"
+                            uiState.parentAlertsEnabled && isDemoMode ->
+                                "On · Demo mode uses separate test number"
+                            uiState.parentAlertsEnabled ->
+                                "On · Overtime (10m) & pause alerts active"
+                            else -> "Off · Turn on to agree to both alerts"
                         }
                         Text(
                             text = alertSummary,
-                            color = if (uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) LockInColors.Red else LockInColors.Muted,
+                            color = if (anySmsFailed) LockInColors.Red else LockInColors.Muted,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -240,6 +259,43 @@ fun RulesScreen(
                     onClick = onOpenPermissions,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (uiState.debugLogSummary.enabled) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MatteDivider()
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = "DEBUG TEST LOG",
+                        color = LockInColors.Ink,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${uiState.debugLogSummary.folderPath} · ${uiState.debugLogSummary.fileCount} file(s) · ${formatLogBytes(uiState.debugLogSummary.todayBytes)} today",
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MatteSecondaryButton(
+                            text = "SHARE LOG",
+                            enabled = uiState.debugLogSummary.fileCount > 0,
+                            onClick = onShareDebugLogs,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MatteSecondaryButton(
+                            text = "DELETE LOGS",
+                            enabled = uiState.debugLogSummary.fileCount > 0,
+                            onClick = onDeleteDebugLogs,
+                            contentColor = LockInColors.Red,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -526,4 +582,13 @@ private fun formatUsageDuration(ms: Long): String {
     } else {
         "${totalSeconds}s"
     }
+}
+
+private fun formatLogBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024L
+    if (kb < 1024L) return "$kb KB"
+    val mbTenths = (bytes * 10L) / (1024L * 1024L)
+    return "${mbTenths / 10L}.${mbTenths % 10L} MB"
 }

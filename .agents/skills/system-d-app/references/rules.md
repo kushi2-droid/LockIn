@@ -15,6 +15,8 @@
 - Focus mode prompt (after setting the timer and tapping Start): ask **Normal** or **Strict**.
   - **Normal:** allows pausing and resuming the focus timer from saved remaining time. Blocked apps remain locked while paused (only a break or Emergency Exit unlocks). Proof upload is not shown in Normal mode; sessions do not end early except via Stage 4 Emergency Exit (which logs them incomplete).
   - **Strict:** disables pausing and turning off early so the timer runs to 00:00 (only accepted proof on longer sessions or Stage 4 Emergency Exit can end early).
+- **Normal mode pause limit:** before starting, choose a total pause limit of **10, 15, or 20 minutes** (locked during the session). All pauses add up across the session. Show pause time left and warn **2 minutes** before the limit ends (including with the screen off or after restart). If pause limit runs out: log the session as incomplete, keep it paused with blocked apps locked, and if parent alerts are on, send `"LockIn: [Name] paused a study session for more than [N] minutes."` At most one pause SMS per 24 hours, separate from overtime SMS, and never for Emergency Exit.
+- **Block at the entry:** for blocked apps switched ON, act as soon as the first screen appears: send the student Home and show the lock overlay. Process every `ACTIVITY_RESUMED` and `ACTIVITY_PAUSED` usage event so even a quick resume-and-pause triggers the lock. Follow focus session, limit, break, and Emergency Exit rules. Never block phone unlock, payment, Android Settings, or camera/file picker during proof upload. Do not guess vendor/secure-folder package names.
 - The session ends at 00:00. Longer Strict sessions (45, 60, 90) can also end early with accepted proof.
 - A running session is restored after reboot.
 
@@ -53,12 +55,14 @@ Phone dialer, emergency calls, Android Settings, default SMS app, launcher, keyb
 - Accepted proof shows PROOF VERIFIED for 1.5 seconds.
 
 ## Parent alert
-- Off by default. The student enters the number and sees the exact message before turning it on.
-- Message: "LockIn: [Name] used locked apps for 10 minutes after the daily limit."
+- Off by default. The student enters the number and sees **both** exact SMS previews before turning it on (updating to support pause-limit SMS requires agreeing again):
+  1. Overtime: `"LockIn: [Name] used locked apps for 10 minutes after the daily limit."`
+  2. Pause limit: `"LockIn: [Name] paused a study session for more than [N] minutes."`
 - Sent on the default SMS SIM (`SubscriptionManager.getDefaultSmsSubscriptionId()`). If none is set, ask the student to choose a SIM when turning alerts on.
 - API 31 and up: `context.getSystemService(SmsManager::class.java).createForSubscriptionId(subId)`. API 29 and 30: `SmsManager.getSmsManagerForSubscriptionId(subId)`. Never `SmsManager.getDefault()`.
 - Needs mobile signal. Confirm sending via Android's `sentIntent` result (`RESULT_OK`), only show "SMS sent" when confirmed, and show in the app if sending failed.
-- In Demo mode, send only to a separate typed demo phone number—never to the real parent number.
+- Each alert type (Overtime vs Pause limit) keeps an independent 24-hour SMS cooldown.
+- In debug Demo mode only, send only to a separate typed demo phone number—never to the real parent number.
 
 ## Waking years
 - Daily average = last 7 days of use of blocked apps.
@@ -78,8 +82,17 @@ Phone dialer, emergency calls, Android Settings, default SMS app, launcher, keyb
 - Daily limit and overtime are keyed by `LocalDate.now()` (YYYY-MM-DD). Do not rely on a midnight alarm.
 - While the phone stays on, check timers against `SystemClock.elapsedRealtime()` so changing the clock does not end a session.
 
-## Demo mode
-Removed from user-facing builds per user decision so timers, daily limits, overtime, and parent alerts always run on standard real-world timings.
+## Demo mode (debug builds only)
+Debug builds only (not available in the final signed release APK). Tap the version number 5 times. Show a DEMO label on screen.
+- Demo mode keeps its own separate usage, overtime, and SMS cooldown counters, reset each time Demo mode is turned on.
+- 25 min preset: 15 s. 45, 60 and 90 min presets: 60 s.
+- Normal pause limit: 10 s limit, 5 s warning, sends pause SMS only to the separate demo number.
+- Early proof unlock: after 5 s (longer presets only).
+- Daily limit: 20 s. Overtime warning: at 8 s (5 s full-screen warning, then red pill). SMS: at 20 s, then locks without Unlock anyway.
+- Send demo SMS only to a separate typed demo phone number (never the real parent number).
+
+## Automatic test log (debug builds only)
+Starts automatically whenever monitoring runs, including after restart/reboot, saving change-only lines (`time`, `package`, `class`, `lock` status + reason, service start/stop, pause/resume, SMS results) to `Downloads/LockIn/lockin_log_DATE.txt` via `MediaStore` (2 MB max per file, 7-day retention). Includes Share log and Delete logs buttons. Never logs PINs, phone numbers, task names, or screen content. Release builds create no log files and do not log app usage.
 
 ## Distribution note
 APK through GitHub Releases. Android developer verification is due to reach India in 2027 (no exact date seen), so check the current rules before release.

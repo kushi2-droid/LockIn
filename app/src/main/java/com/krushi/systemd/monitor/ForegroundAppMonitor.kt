@@ -106,6 +106,7 @@ class ForegroundAppMonitor(
                         events.add(
                             ForegroundEventRecord(
                                 packageName = pkg,
+                                className = event.className,
                                 type = ForegroundEventType.ACTIVITY_RESUMED,
                                 timestampMs = event.timeStamp
                             )
@@ -116,6 +117,7 @@ class ForegroundAppMonitor(
                         events.add(
                             ForegroundEventRecord(
                                 packageName = pkg,
+                                className = event.className,
                                 type = ForegroundEventType.ACTIVITY_PAUSED,
                                 timestampMs = event.timeStamp
                             )

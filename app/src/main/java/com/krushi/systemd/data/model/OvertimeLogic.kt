@@ -32,6 +32,22 @@ object OvertimeLogic {
         return "LockIn: $cleanName used locked apps for 10 minutes after the daily limit."
     }
 
+    fun formatPauseAlertMessage(studentName: String, pauseLimitMinutes: Int): String {
+        val cleanName = studentName.trim().ifEmpty { "Your student" }
+        return "LockIn: $cleanName paused a study session for more than $pauseLimitMinutes minutes."
+    }
+
+    fun canDispatchPauseSms(
+        settings: AppSettingsEntity,
+        effectiveDemoMode: Boolean,
+        lastPauseSmsEpochMs: Long,
+        nowEpochMs: Long
+    ): Boolean {
+        if (!settings.parentAlertsEnabled) return false
+        if (isWithinSmsCooldown(lastPauseSmsEpochMs, nowEpochMs, smsSentInCycle = false)) return false
+        return resolveSmsRecipient(settings, effectiveDemoMode) is SmsRecipientResult.Valid
+    }
+
     fun normalizePhoneForComparison(phone: String): String {
         val trimmed = phone.trim()
         if (trimmed.isEmpty()) return ""

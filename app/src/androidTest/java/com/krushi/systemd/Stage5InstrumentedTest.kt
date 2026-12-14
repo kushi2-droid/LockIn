@@ -108,7 +108,8 @@ class Stage5InstrumentedTest {
                 LockInDatabase.MIGRATION_1_2,
                 LockInDatabase.MIGRATION_2_3,
                 LockInDatabase.MIGRATION_3_4,
-                LockInDatabase.MIGRATION_4_5
+                LockInDatabase.MIGRATION_4_5,
+                LockInDatabase.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()
@@ -120,7 +121,7 @@ class Stage5InstrumentedTest {
                 val settings = repo.getSettings()
                 assertEquals("Krushi", settings.studentName)
                 assertEquals("+910000000001", settings.parentPhone)
-                assertFalse(settings.demoMode)
+                assertFalse(settings.parentAlertsEnabled)
                 assertEquals("", settings.lastSmsStatus)
 
                 val timer = migrated.stateDao().getTimerState()!!
@@ -153,8 +154,10 @@ class Stage5InstrumentedTest {
                 parentSmsSubscriptionId = 1
             )
 
-            // Demo toggle requests are ignored cleanly
+            // Debug build enables Demo toggle, then switches back to normal 30m limit
             repo.setDemoMode(true)
+            assertTrue(repo.getSettings().demoMode)
+            repo.setDemoMode(false)
             assertFalse(repo.getSettings().demoMode)
 
             // Exhaust 30m limit, unlock anyway, reach 8m overtime warning

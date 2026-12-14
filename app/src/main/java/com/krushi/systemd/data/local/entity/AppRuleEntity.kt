@@ -34,7 +34,13 @@ data class AppSettingsEntity(
     val lastSmsStatusEpochMs: Long = 0L,
     val demoLastSmsStatus: String = "",
     val demoLastSmsStatusDetail: String = "",
-    val demoLastSmsStatusEpochMs: Long = 0L
+    val demoLastSmsStatusEpochMs: Long = 0L,
+    val pauseSmsStatus: String = "",
+    val pauseSmsStatusDetail: String = "",
+    val pauseSmsStatusEpochMs: Long = 0L,
+    val demoPauseSmsStatus: String = "",
+    val demoPauseSmsStatusDetail: String = "",
+    val demoPauseSmsStatusEpochMs: Long = 0L
 ) {
     fun pendingRuleModeOrNull(): RuleMode? =
         pendingRuleModeName?.let { name -> RuleMode.entries.firstOrNull { it.name == name } }
@@ -79,7 +85,17 @@ data class TimerStateEntity(
     val demoOvertimeMs: Long = 0L,
     val demoUnlockedAnyway: Boolean = false,
     val demoSmsSent: Boolean = false,
-    val demoLastSmsEpochMs: Long = 0L
+    val demoLastSmsEpochMs: Long = 0L,
+    val pauseLimitMinutes: Int = 15,
+    val pauseLimitMs: Long = 0L,
+    val pausedAccumulatedMs: Long = 0L,
+    val pauseStartEpochMs: Long = 0L,
+    val pauseStartElapsedRealtimeMs: Long = 0L,
+    val pauseWarningNotified: Boolean = false,
+    val pauseExhausted: Boolean = false,
+    val pauseExhaustedLogged: Boolean = false,
+    val lastPauseSmsEpochMs: Long = 0L,
+    val demoLastPauseSmsEpochMs: Long = 0L
 ) {
     companion object {
         const val SINGLETON_ID = 1

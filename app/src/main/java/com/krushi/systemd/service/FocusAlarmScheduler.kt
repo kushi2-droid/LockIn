@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.krushi.systemd.config.SystemDConfig
 
 object FocusAlarmScheduler {
     private const val REQUEST_CODE_WAKEUP = 4001
@@ -24,10 +25,12 @@ object FocusAlarmScheduler {
             if (canUseExact) {
                 try {
                     scheduleExactWakeup(alarmManager, triggerElapsedRealtimeMs, pendingIntent)
-                    Log.i(
-                        FocusTimerCoordinator.LOG_TAG,
-                        "ALARM_SCHEDULED exact=true triggerElapsedMs=$triggerElapsedRealtimeMs"
-                    )
+                    if (SystemDConfig.isDebugLogEnabled) {
+                        Log.i(
+                            FocusTimerCoordinator.LOG_TAG,
+                            "ALARM_SCHEDULED exact=true triggerElapsedMs=$triggerElapsedRealtimeMs"
+                        )
+                    }
                     return
                 } catch (_: SecurityException) {
                     // Fall back to inexact allow-while-idle below.
@@ -38,15 +41,19 @@ object FocusAlarmScheduler {
                 triggerElapsedRealtimeMs,
                 pendingIntent
             )
-            Log.i(
-                FocusTimerCoordinator.LOG_TAG,
-                "ALARM_SCHEDULED exact=false triggerElapsedMs=$triggerElapsedRealtimeMs"
-            )
+            if (SystemDConfig.isDebugLogEnabled) {
+                Log.i(
+                    FocusTimerCoordinator.LOG_TAG,
+                    "ALARM_SCHEDULED exact=false triggerElapsedMs=$triggerElapsedRealtimeMs"
+                )
+            }
         } catch (e: SecurityException) {
-            Log.w(
-                FocusTimerCoordinator.LOG_TAG,
-                "ALARM_SCHEDULE_BLOCKED ${e.javaClass.simpleName}"
-            )
+            if (SystemDConfig.isDebugLogEnabled) {
+                Log.w(
+                    FocusTimerCoordinator.LOG_TAG,
+                    "ALARM_SCHEDULE_BLOCKED ${e.javaClass.simpleName}"
+                )
+            }
         } catch (_: IllegalStateException) {
             // Ignore safely.
         }

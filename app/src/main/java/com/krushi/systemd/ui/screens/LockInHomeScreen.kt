@@ -66,6 +66,7 @@ fun LockInHomeScreen(
     onSelectPreset: (Int) -> Unit,
     onSelectBreakCount: (Int) -> Unit,
     onAdjustBreakMinutes: (Int) -> Unit,
+    onSelectPauseLimit: (Int) -> Unit,
     onSelectStudyApp: (InstalledAppInfo?) -> Unit,
     onQuickTaskTitleChange: (String) -> Unit,
     onAddQuickTask: () -> Unit,
@@ -89,6 +90,8 @@ fun LockInHomeScreen(
     onToggleAppBlocked: (AppRuleRowUi, Boolean) -> Unit,
     onRulesSearchChange: (String) -> Unit,
     onSaveParentAlertSettings: (String, String, String, Boolean, Int) -> Unit,
+    onShareDebugLogs: () -> Unit,
+    onDeleteDebugLogs: () -> Unit,
     onOpenProofCapture: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -103,6 +106,7 @@ fun LockInHomeScreen(
             onSelectPreset = onSelectPreset,
             onSelectBreakCount = onSelectBreakCount,
             onAdjustBreakMinutes = onAdjustBreakMinutes,
+            onSelectPauseLimit = onSelectPauseLimit,
             onSelectStudyApp = onSelectStudyApp,
             onQuickTaskTitleChange = onQuickTaskTitleChange,
             onAddQuickTask = onAddQuickTask,
@@ -197,7 +201,9 @@ fun LockInHomeScreen(
                         onToggleAppBlocked = onToggleAppBlocked,
                         onSearchQueryChange = onRulesSearchChange,
                         onOpenPermissions = onOpenPermissions,
-                        onOpenParentAlert = { showParentAlert = true }
+                        onOpenParentAlert = { showParentAlert = true },
+                        onShareDebugLogs = onShareDebugLogs,
+                        onDeleteDebugLogs = onDeleteDebugLogs
                     )
                 }
             }

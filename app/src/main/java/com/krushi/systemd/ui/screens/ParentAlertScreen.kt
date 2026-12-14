@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.data.model.OvertimeLogic
 import com.krushi.systemd.permissions.PermissionChecker
 import com.krushi.systemd.sms.ParentSmsSender
@@ -266,11 +267,17 @@ fun ParentAlertScreen(
             item(key = "message_preview") {
                 MatteCard {
                     Text(
-                        text = "EXACT SMS PREVIEW",
+                        text = "EXACT SMS PREVIEWS (REQUIRES AGREEMENT)",
                         color = LockInColors.Ink,
                         style = MaterialTheme.typography.titleMedium
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "1. OVERTIME ALERT",
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -285,9 +292,43 @@ fun ParentAlertScreen(
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Sends once in 24 hours only if overtime reaches 10 minutes past today's limit while using a blocked app.",
+                        text = "Sends at most once in 24 hours if overtime reaches 10 minutes past today's limit while using a blocked app.",
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MatteDivider()
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = "2. PAUSE LIMIT ALERT (NORMAL MODE)",
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .background(LockInColors.Matte)
+                            .border(LockInDimens.HairlineBorder, LockInColors.Line, MaterialTheme.shapes.small)
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = OvertimeLogic.formatPauseAlertMessage(
+                                studentName = draftName,
+                                pauseLimitMinutes = SystemDConfig.DEFAULT_PAUSE_LIMIT_MINUTES
+                            ),
+                            color = LockInColors.Ink,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "[N] matches your chosen 10, 15, or 20 minute Normal pause limit. Sends at most once in 24 hours (separate from overtime). Never sent for Emergency Exit.",
                         color = LockInColors.Muted,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -378,9 +419,9 @@ fun ParentAlertScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = if (draftEnabled) {
-                                    "On · Requests SMS permission only when turned on."
+                                    "On · Agreed to send both alerts above (never for Emergency Exit)."
                                 } else {
-                                    "Off by default."
+                                    "Off · Turn on to agree to send both alerts above (requests SMS permission when enabled)."
                                 },
                                 color = LockInColors.Muted,
                                 style = MaterialTheme.typography.bodySmall
@@ -429,53 +470,23 @@ fun ParentAlertScreen(
                     MatteDivider()
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Text(
-                        text = if (isDemoMode) "DEMO SMS STATUS" else "PARENT SMS STATUS",
-                        color = LockInColors.Ink,
-                        style = MaterialTheme.typography.labelMedium
+                    SmsDeliveryStatusRow(
+                        title = if (isDemoMode) "DEMO OVERTIME SMS STATUS" else "OVERTIME SMS STATUS",
+                        status = uiState.lastSmsStatus,
+                        detail = uiState.lastSmsStatusDetail,
+                        epochMs = uiState.lastSmsStatusEpochMs
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    val (dotColor, statusText, textColor) = when (uiState.lastSmsStatus) {
-                        OvertimeLogic.SMS_STATUS_SENT -> {
-                            val timeStr = formatStatusTime(uiState.lastSmsStatusEpochMs)
-                            Triple(LockInColors.Green, "SMS sent ($timeStr)", LockInColors.Ink)
-                        }
 
-                        OvertimeLogic.SMS_STATUS_SENDING -> {
-                            Triple(LockInColors.Orange, "Sending SMS — waiting for carrier confirmation...", LockInColors.Ink)
-                        }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MatteDivider()
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                        OvertimeLogic.SMS_STATUS_FAILED -> {
-                            val reason = uiState.lastSmsStatusDetail.ifBlank { "Carrier delivery failed" }
-                            Triple(LockInColors.Red, "SMS not sent: $reason", LockInColors.Red)
-                        }
-
-                        else -> Triple(LockInColors.Line, "No SMS sent yet.", LockInColors.Muted)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MatteStatusTag(
-                            text = when (uiState.lastSmsStatus) {
-                                OvertimeLogic.SMS_STATUS_SENT -> "SENT"
-                                OvertimeLogic.SMS_STATUS_SENDING -> "SENDING"
-                                OvertimeLogic.SMS_STATUS_FAILED -> "FAILED"
-                                else -> "IDLE"
-                            },
-                            dotColor = dotColor,
-                            textColor = textColor,
-                            borderColor = if (uiState.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) {
-                                LockInColors.Red
-                            } else {
-                                LockInColors.Line
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = statusText,
-                            color = textColor,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    SmsDeliveryStatusRow(
+                        title = if (isDemoMode) "DEMO PAUSE SMS STATUS" else "PAUSE SMS STATUS",
+                        status = uiState.pauseSmsStatus,
+                        detail = uiState.pauseSmsStatusDetail,
+                        epochMs = uiState.pauseSmsStatusEpochMs
+                    )
                 }
             }
         }
@@ -535,4 +546,60 @@ private fun formatStatusTime(epochMs: Long): String {
     return runCatching {
         DateFormat.format("MMM d, HH:mm", Date(epochMs)).toString()
     }.getOrDefault("confirmed")
+}
+
+@Composable
+private fun SmsDeliveryStatusRow(
+    title: String,
+    status: String,
+    detail: String,
+    epochMs: Long
+) {
+    Text(
+        text = title,
+        color = LockInColors.Ink,
+        style = MaterialTheme.typography.labelMedium
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    val (dotColor, statusText, textColor) = when (status) {
+        OvertimeLogic.SMS_STATUS_SENT -> {
+            val timeStr = formatStatusTime(epochMs)
+            Triple(LockInColors.Green, "SMS sent ($timeStr)", LockInColors.Ink)
+        }
+
+        OvertimeLogic.SMS_STATUS_SENDING -> {
+            Triple(LockInColors.Orange, "Sending SMS — waiting for carrier confirmation...", LockInColors.Ink)
+        }
+
+        OvertimeLogic.SMS_STATUS_FAILED -> {
+            val reason = detail.ifBlank { "Carrier delivery failed" }
+            Triple(LockInColors.Red, "SMS not sent: $reason", LockInColors.Red)
+        }
+
+        else -> Triple(LockInColors.Line, "No SMS sent yet.", LockInColors.Muted)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        MatteStatusTag(
+            text = when (status) {
+                OvertimeLogic.SMS_STATUS_SENT -> "SENT"
+                OvertimeLogic.SMS_STATUS_SENDING -> "SENDING"
+                OvertimeLogic.SMS_STATUS_FAILED -> "FAILED"
+                else -> "IDLE"
+            },
+            dotColor = dotColor,
+            textColor = textColor,
+            borderColor = if (status == OvertimeLogic.SMS_STATUS_FAILED) {
+                LockInColors.Red
+            } else {
+                LockInColors.Line
+            }
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = statusText,
+            color = textColor,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f)
+        )
+    }
 }

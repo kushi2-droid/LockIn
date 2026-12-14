@@ -7,6 +7,8 @@ import android.content.Intent
 import android.telephony.SmsManager
 import android.util.Log
 import com.krushi.systemd.LockInApplication
+import com.krushi.systemd.config.SystemDConfig
+import com.krushi.systemd.logging.DebugMonitorLogger
 import com.krushi.systemd.service.FocusTimerCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +23,8 @@ class SmsSentReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val app = context.applicationContext as LockInApplication
         val isDemo = intent?.getBooleanExtra(ParentSmsSender.EXTRA_IS_DEMO, false) ?: false
+        val smsKind = intent?.getStringExtra(ParentSmsSender.EXTRA_SMS_KIND)
+            ?: ParentSmsSender.SMS_KIND_OVERTIME
         val code = resultCode
         val now = app.deviceClock.nowEpochMs()
 
@@ -28,12 +32,38 @@ class SmsSentReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (code == Activity.RESULT_OK) {
-                    Log.i(FocusTimerCoordinator.LOG_TAG, "SMS_CONFIRMED_SENT demo=$isDemo at=$now")
-                    app.repository.recordSmsSendConfirmed(isDemo = isDemo, confirmedEpochMs = now)
+                    if (SystemDConfig.isDebugLogEnabled) {
+                        Log.i(FocusTimerCoordinator.LOG_TAG, "SMS_CONFIRMED_SENT kind=$smsKind demo=$isDemo at=$now")
+                    }
+                    DebugMonitorLogger.logSmsEvent(
+                        context = app,
+                        epochMs = now,
+                        event = "SMS_SENT",
+                        smsKind = smsKind.lowercase()
+                    )
+                    app.repository.recordSmsSendConfirmed(
+                        isDemo = isDemo,
+                        confirmedEpochMs = now,
+                        smsKind = smsKind
+                    )
                 } else {
                     val reason = mapFailureReason(code)
-                    Log.w(FocusTimerCoordinator.LOG_TAG, "SMS_SEND_FAILED demo=$isDemo code=$code reason=$reason")
-                    app.repository.recordSmsSendFailed(isDemo = isDemo, reason = reason, atEpochMs = now)
+                    if (SystemDConfig.isDebugLogEnabled) {
+                        Log.w(FocusTimerCoordinator.LOG_TAG, "SMS_SEND_FAILED kind=$smsKind demo=$isDemo code=$code reason=$reason")
+                    }
+                    DebugMonitorLogger.logSmsEvent(
+                        context = app,
+                        epochMs = now,
+                        event = "SMS_FAILED",
+                        smsKind = smsKind.lowercase(),
+                        reason = reason
+                    )
+                    app.repository.recordSmsSendFailed(
+                        isDemo = isDemo,
+                        reason = reason,
+                        atEpochMs = now,
+                        smsKind = smsKind
+                    )
                 }
             } finally {
                 pendingResult.finish()

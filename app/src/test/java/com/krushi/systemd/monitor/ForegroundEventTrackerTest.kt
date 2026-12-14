@@ -13,7 +13,13 @@ class ForegroundEventTrackerTest {
 
         // First poll discovers already-open Instagram without back-crediting duration before service start
         val initial = tracker.processEvents(
-            events = listOf(ForegroundEventRecord("com.instagram.android", ForegroundEventType.ACTIVITY_RESUMED, 950L)),
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.instagram.android",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 950L
+                )
+            ),
             nowMs = 1_000L,
             attributeElapsed = true
         )
@@ -22,7 +28,13 @@ class ForegroundEventTrackerTest {
 
         // Poll at 2_000L with switch from Instagram -> YouTube at 1_600L
         val step1 = tracker.processEvents(
-            events = listOf(ForegroundEventRecord("com.google.android.youtube", ForegroundEventType.ACTIVITY_RESUMED, 1_600L)),
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.google.android.youtube",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 1_600L
+                )
+            ),
             nowMs = 2_000L,
             attributeElapsed = true
         )
@@ -32,7 +44,13 @@ class ForegroundEventTrackerTest {
 
         // When lock overlay is shown (attributeElapsed = false), tracker moves cursor forward cleanly with 0 usage added
         val overlayCovered = tracker.processEvents(
-            events = listOf(ForegroundEventRecord("com.sec.launcher", ForegroundEventType.ACTIVITY_RESUMED, 2_800L)),
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.sec.launcher",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 2_800L
+                )
+            ),
             nowMs = 3_000L,
             attributeElapsed = false
         )
@@ -41,7 +59,13 @@ class ForegroundEventTrackerTest {
 
         // Pausing launcher clears active foreground cleanly
         val paused = tracker.processEvents(
-            events = listOf(ForegroundEventRecord("com.sec.launcher", ForegroundEventType.ACTIVITY_PAUSED, 3_200L)),
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.sec.launcher",
+                    type = ForegroundEventType.ACTIVITY_PAUSED,
+                    timestampMs = 3_200L
+                )
+            ),
             nowMs = 3_500L,
             attributeElapsed = true
         )
@@ -51,8 +75,16 @@ class ForegroundEventTrackerTest {
         // Overlapping query repeating old events plus catching a delayed new event deduplicates cleanly
         val overlap = tracker.processEvents(
             events = listOf(
-                ForegroundEventRecord("com.sec.launcher", ForegroundEventType.ACTIVITY_PAUSED, 3_200L),
-                ForegroundEventRecord("com.instagram.android", ForegroundEventType.ACTIVITY_RESUMED, 3_490L)
+                ForegroundEventRecord(
+                    packageName = "com.sec.launcher",
+                    type = ForegroundEventType.ACTIVITY_PAUSED,
+                    timestampMs = 3_200L
+                ),
+                ForegroundEventRecord(
+                    packageName = "com.instagram.android",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 3_490L
+                )
             ),
             nowMs = 3_750L,
             attributeElapsed = true,
@@ -60,5 +92,76 @@ class ForegroundEventTrackerTest {
         )
         assertEquals("com.instagram.android", overlap.currentPackage)
         assertEquals(250L, overlap.attributionDeltasMs["com.instagram.android"])
+    }
+
+    @Test
+    fun quickResumeAndPauseInSamePollStillEmitsEntryTriggerWithClassName() {
+        val tracker = ForegroundEventTracker()
+
+        // Establish initial launcher foreground
+        tracker.processEvents(
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.bbk.launcher2",
+                    className = "com.bbk.launcher2.Launcher",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 1_000L
+                )
+            ),
+            nowMs = 1_050L,
+            attributeElapsed = true
+        )
+
+        // Blocked app opens and closes inside a single 75ms poll window before returning to Launcher
+        val fastPoll = tracker.processEvents(
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.instagram.android",
+                    className = "com.instagram.mainactivity.InstagramMainActivity",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 1_070L
+                ),
+                ForegroundEventRecord(
+                    packageName = "com.instagram.android",
+                    className = "com.instagram.mainactivity.InstagramMainActivity",
+                    type = ForegroundEventType.ACTIVITY_PAUSED,
+                    timestampMs = 1_100L
+                ),
+                ForegroundEventRecord(
+                    packageName = "com.bbk.launcher2",
+                    className = "com.bbk.launcher2.Launcher",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 1_110L
+                )
+            ),
+            nowMs = 1_125L,
+            attributeElapsed = true
+        )
+
+        assertEquals("com.bbk.launcher2", fastPoll.currentPackage)
+        assertEquals(
+            listOf("com.instagram.android", "com.bbk.launcher2"),
+            fastPoll.newlyResumedEntries.map { it.packageName }
+        )
+        assertEquals(
+            "com.instagram.mainactivity.InstagramMainActivity",
+            fastPoll.newlyResumedEntries.first().className
+        )
+
+        // Overlapping duplicate poll must NOT emit a duplicate entry event for Instagram
+        val dupPoll = tracker.processEvents(
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.instagram.android",
+                    className = "com.instagram.mainactivity.InstagramMainActivity",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 1_070L
+                )
+            ),
+            nowMs = 1_200L,
+            attributeElapsed = true,
+            overlapRetentionCutoffMs = 900L
+        )
+        assertTrue(dupPoll.newlyResumedEntries.isEmpty())
     }
 }

@@ -249,7 +249,7 @@ class FocusSessionMathTest {
         assertFalse(pausedSnap.isStrictMode)
         assertEquals(20 * 60_000L, pausedSnap.focusRemainingMs)
         assertEquals(5 * 60_000L, pausedSnap.focusedElapsedMs)
-        assertEquals(0L, pausedSnap.nextTransitionElapsedMs)
+        assertEquals(startElapsed + 5 * 60_000L + 13 * 60_000L, pausedSnap.nextTransitionElapsedMs)
 
         // Wall clock and elapsed advance by 12m while paused: remaining must remain frozen at 20m
         val stillPaused = FocusSessionMath.evaluate(
@@ -325,5 +325,117 @@ class FocusSessionMathTest {
         assertNotEquals(morning.container, afternoon.container)
         assertNotEquals(afternoon.container, evening.container)
         assertNotEquals(morning.container, evening.container)
+    }
+
+    @Test
+    fun normalPauseLimitAccumulatesAcrossPausesWarnsAt2MinAndLogsIncompleteOnceOnTimeout() {
+        val startEpoch = 10_000_000L
+        val startElapsed = 100_000L
+        val started = FocusSessionMath.createStartedState(
+            existing = TimerStateEntity(),
+            presetMinutes = 25,
+            breakCount = 0,
+            breakMinutesEach = 0,
+            allowedStudyAppPackage = null,
+            allowedStudyAppLabel = null,
+            demoMode = false,
+            nowEpochMs = startEpoch,
+            nowElapsedMs = startElapsed,
+            currentBootCount = 3,
+            isStrictMode = false,
+            pauseLimitMinutes = 10
+        )
+
+        // Pause #1 for 6 minutes, then resume -> 4 minutes pause budget remains
+        val (paused1, _) = FocusSessionMath.pauseFocus(started, startEpoch + 60_000L, startElapsed + 60_000L, 3)
+        val (resumed1, _) = FocusSessionMath.resumeFocus(paused1, startEpoch + 420_000L, startElapsed + 420_000L, 3)
+
+        // Pause #2 -> at +1m59s (7m59s total used) still no warning; at +2m00s (2m left) warns
+        val (paused2, _) = FocusSessionMath.pauseFocus(resumed1, startEpoch + 480_000L, startElapsed + 480_000L, 3)
+        val beforeWarn = FocusSessionMath.evaluate(
+            paused2,
+            nowEpochMs = startEpoch + 480_000L + 119_000L,
+            nowElapsedMs = startElapsed + 480_000L + 119_000L,
+            currentBootCount = 3
+        ) as FocusEvaluation.Running
+        assertFalse(beforeWarn.snapshot.isPauseWarningActive)
+        assertEquals(null, beforeWarn.justEnteredPauseWarning)
+
+        val atWarn = FocusSessionMath.evaluate(
+            paused2,
+            nowEpochMs = startEpoch + 480_000L + 120_000L,
+            nowElapsedMs = startElapsed + 480_000L + 120_000L,
+            currentBootCount = 3
+        ) as FocusEvaluation.Running
+        assertTrue(atWarn.snapshot.isPauseWarningActive)
+        assertEquals(2 * 60_000L, atWarn.snapshot.pauseRemainingMs)
+        assertNotNull(atWarn.justEnteredPauseWarning)
+
+        // Sleep past remaining 4 minutes -> wakes late, expires at scheduledExpiredEpochMs, stays paused & locked
+        val paused2Normalized = atWarn.normalizedState ?: paused2
+        val scheduledExpiry = startEpoch + 480_000L + 4 * 60_000L
+        val lateWakeEval = FocusSessionMath.evaluate(
+            paused2Normalized,
+            nowEpochMs = scheduledExpiry + 90_000L,
+            nowElapsedMs = startElapsed + 480_000L + 4 * 60_000L + 90_000L,
+            currentBootCount = 3
+        ) as FocusEvaluation.Running
+        assertTrue(lateWakeEval.snapshot.isPaused)
+        assertTrue(lateWakeEval.snapshot.isPauseExhausted)
+        assertEquals(0L, lateWakeEval.snapshot.pauseRemainingMs)
+        val expiredEvent = lateWakeEval.justExhaustedPauseLimit
+        assertNotNull(expiredEvent)
+        assertEquals(scheduledExpiry, expiredEvent!!.scheduledExpiredEpochMs)
+        assertEquals(10, expiredEvent.pauseLimitMinutes)
+
+        // Second evaluation on persisted normalized state does not re-emit expiration
+        val afterPersisted = FocusSessionMath.evaluate(
+            lateWakeEval.normalizedState!!,
+            nowEpochMs = scheduledExpiry + 120_000L,
+            nowElapsedMs = startElapsed + 480_000L + 4 * 60_000L + 120_000L,
+            currentBootCount = 3
+        ) as FocusEvaluation.Running
+        assertTrue(afterPersisted.snapshot.isPauseExhausted)
+        assertEquals(null, afterPersisted.justExhaustedPauseLimit)
+
+        // Resume is refused once pause limit is exhausted
+        val (_, resumeAttempt) = FocusSessionMath.resumeFocus(
+            lateWakeEval.normalizedState!!,
+            nowEpochMs = scheduledExpiry + 130_000L,
+            nowElapsedMs = startElapsed + 480_000L + 4 * 60_000L + 130_000L,
+            currentBootCount = 3
+        )
+        val resumeSnap = (resumeAttempt as FocusEvaluation.Running).snapshot
+        assertTrue(resumeSnap.isPaused)
+        assertTrue(resumeSnap.isPauseExhausted)
+    }
+
+    @Test
+    fun demoPauseLimitUses10sLimitAnd5sWarning() {
+        val started = FocusSessionMath.createStartedState(
+            existing = TimerStateEntity(),
+            presetMinutes = 25,
+            breakCount = 0,
+            breakMinutesEach = 0,
+            allowedStudyAppPackage = null,
+            allowedStudyAppLabel = null,
+            demoMode = true,
+            nowEpochMs = 1_000_000L,
+            nowElapsedMs = 50_000L,
+            currentBootCount = 1,
+            isStrictMode = false,
+            pauseLimitMinutes = 20
+        )
+        val (paused, _) = FocusSessionMath.pauseFocus(started, 1_002_000L, 52_000L, 1)
+        val at5s = FocusSessionMath.evaluate(paused, 1_007_000L, 57_000L, 1) as FocusEvaluation.Running
+        assertEquals(10_000L, at5s.snapshot.pauseLimitMs)
+        assertEquals(5_000L, at5s.snapshot.pauseRemainingMs)
+        assertTrue(at5s.snapshot.isPauseWarningActive)
+        assertNotNull(at5s.justEnteredPauseWarning)
+
+        val at10s = FocusSessionMath.evaluate(at5s.normalizedState!!, 1_012_000L, 62_000L, 1) as FocusEvaluation.Running
+        assertTrue(at10s.snapshot.isPauseExhausted)
+        assertNotNull(at10s.justExhaustedPauseLimit)
+        assertEquals(20, at10s.justExhaustedPauseLimit!!.pauseLimitMinutes)
     }
 }

@@ -1,6 +1,7 @@
 package com.krushi.systemd.data.repository
 
 import android.os.SystemClock
+import com.krushi.systemd.apps.AlwaysAllowedApps
 import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.data.local.LockInDatabase
 import com.krushi.systemd.data.local.entity.AppRuleEntity
@@ -18,13 +19,18 @@ import com.krushi.systemd.data.model.RuleEngine
 import com.krushi.systemd.data.model.RuleMode
 import com.krushi.systemd.data.model.RuleUpdateOutcome
 import com.krushi.systemd.data.model.SmsRecipientResult
+import com.krushi.systemd.monitor.ForegroundEntryEvent
 import com.krushi.systemd.proof.ExistingProofFingerprints
 import com.krushi.systemd.proof.ProofVerificationResult
+import com.krushi.systemd.sms.ParentSmsSender
 import com.krushi.systemd.timer.DeviceClock
 import com.krushi.systemd.timer.EmergencyExitMath
 import com.krushi.systemd.timer.EmergencyExitStatus
 import com.krushi.systemd.timer.FocusEvaluation
 import com.krushi.systemd.timer.FocusSessionMath
+import com.krushi.systemd.timer.FocusTimerSnapshot
+import com.krushi.systemd.timer.PauseLimitExhaustedEvent
+import com.krushi.systemd.timer.PauseWarningEvent
 import com.krushi.systemd.timer.ProofButtonState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -47,13 +53,25 @@ data class SmsDispatchRequest(
     val phoneNumber: String,
     val message: String,
     val preferredSubscriptionId: Int,
-    val isDemo: Boolean
+    val isDemo: Boolean,
+    val smsKind: String = ParentSmsSender.SMS_KIND_OVERTIME
 )
 
 data class ProofSubmissionOutcome(
     val endedSessionEarly: Boolean,
     val verifiedAtEpochMs: Long,
     val recordId: Long
+)
+
+data class ForegroundPollEvaluation(
+    val decision: MonitorDecision,
+    val triggeredEntryPackage: String?,
+    val triggeredEntryClassName: String?,
+    val triggeredEntryTimestampMs: Long,
+    val focusSnapshot: FocusTimerSnapshot?,
+    val emergencyStatus: EmergencyExitStatus,
+    val pauseWarningEvent: PauseWarningEvent? = null,
+    val pauseExhaustedEvent: PauseLimitExhaustedEvent? = null
 )
 
 class LockInRepository(
@@ -265,7 +283,10 @@ class LockInRepository(
                     demoMode = true,
                     demoLastSmsStatus = OvertimeLogic.SMS_STATUS_NONE,
                     demoLastSmsStatusDetail = "",
-                    demoLastSmsStatusEpochMs = 0L
+                    demoLastSmsStatusEpochMs = 0L,
+                    demoPauseSmsStatus = OvertimeLogic.SMS_STATUS_NONE,
+                    demoPauseSmsStatusDetail = "",
+                    demoPauseSmsStatusEpochMs = 0L
                 )
             } else {
                 current.copy(demoMode = false)
@@ -282,7 +303,8 @@ class LockInRepository(
                         demoOvertimeMs = 0L,
                         demoUnlockedAnyway = false,
                         demoSmsSent = false,
-                        demoLastSmsEpochMs = 0L
+                        demoLastSmsEpochMs = 0L,
+                        demoLastPauseSmsEpochMs = 0L
                     )
                 )
             }
@@ -310,7 +332,11 @@ class LockInRepository(
                     lastSmsStatus = if (current.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) OvertimeLogic.SMS_STATUS_NONE else current.lastSmsStatus,
                     lastSmsStatusDetail = if (current.lastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) "" else current.lastSmsStatusDetail,
                     demoLastSmsStatus = if (current.demoLastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) OvertimeLogic.SMS_STATUS_NONE else current.demoLastSmsStatus,
-                    demoLastSmsStatusDetail = if (current.demoLastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) "" else current.demoLastSmsStatusDetail
+                    demoLastSmsStatusDetail = if (current.demoLastSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) "" else current.demoLastSmsStatusDetail,
+                    pauseSmsStatus = if (current.pauseSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) OvertimeLogic.SMS_STATUS_NONE else current.pauseSmsStatus,
+                    pauseSmsStatusDetail = if (current.pauseSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) "" else current.pauseSmsStatusDetail,
+                    demoPauseSmsStatus = if (current.demoPauseSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) OvertimeLogic.SMS_STATUS_NONE else current.demoPauseSmsStatus,
+                    demoPauseSmsStatusDetail = if (current.demoPauseSmsStatus == OvertimeLogic.SMS_STATUS_FAILED) "" else current.demoPauseSmsStatusDetail
                 )
             )
             RuleUpdateOutcome.APPLIED_NOW
@@ -492,7 +518,25 @@ class LockInRepository(
         foregroundHasLauncherIcon: Boolean,
         alwaysAllowedPackages: Set<String>,
         attributionDeltasMs: Map<String, Long>
-    ): MonitorDecision = withContext(Dispatchers.IO) {
+    ): MonitorDecision = evaluateForegroundPoll(
+        foregroundPackage = foregroundPackage,
+        foregroundClassName = null,
+        foregroundHasLauncherIcon = foregroundHasLauncherIcon,
+        alwaysAllowedPackages = alwaysAllowedPackages,
+        attributionDeltasMs = attributionDeltasMs,
+        newlyResumedEntries = emptyList(),
+        entryHasLauncherIcon = { false }
+    ).decision
+
+    suspend fun evaluateForegroundPoll(
+        foregroundPackage: String?,
+        foregroundClassName: String?,
+        foregroundHasLauncherIcon: Boolean,
+        alwaysAllowedPackages: Set<String>,
+        attributionDeltasMs: Map<String, Long>,
+        newlyResumedEntries: List<ForegroundEntryEvent>,
+        entryHasLauncherIcon: (String) -> Boolean
+    ): ForegroundPollEvaluation = withContext(Dispatchers.IO) {
         val today = todayDate()
         rulesMutex.withLock {
             promotePendingRulesLocked(today)
@@ -507,14 +551,16 @@ class LockInRepository(
             val nowElapsed = deviceClock.nowElapsedMs()
             val bootCount = deviceClock.bootCount()
 
-            val focusEval = FocusSessionMath.evaluate(
+            val rawEval = FocusSessionMath.evaluate(
                 state = currentTimer,
                 nowEpochMs = nowEpoch,
                 nowElapsedMs = nowElapsed,
                 currentBootCount = bootCount
-            ).let { eval ->
-                applyEvaluatedTransition(currentTimer, currentTimer, eval)
-            }
+            )
+            val warningEvent = (rawEval as? FocusEvaluation.Running)?.justEnteredPauseWarning
+            val exhaustEvent = (rawEval as? FocusEvaluation.Running)?.justExhaustedPauseLimit
+            val focusEval = applyEvaluatedTransition(currentTimer, currentTimer, rawEval)
+
             var latestTimer = stateDao.getTimerState() ?: currentTimer
             val emergencyStatus = EmergencyExitMath.evaluate(
                 state = latestTimer,
@@ -609,22 +655,61 @@ class LockInRepository(
             val effectiveSmsSent = if (effectiveDemo) latestTimer.demoSmsSent else usage.smsSent
             val effectiveLastSmsEpochMs = if (effectiveDemo) latestTimer.demoLastSmsEpochMs else latestTimer.lastSmsEpochMs
 
-            DailyLimitLogic.decideMonitorAction(
-                foregroundPackage = foregroundPackage,
-                foregroundHasLauncherIcon = foregroundHasLauncherIcon,
-                alwaysAllowedPackages = alwaysAllowedPackages,
-                ruleMode = settings.ruleMode,
-                ruleForPackage = foregroundPackage?.let { allRulesByPkg[it] },
-                focusEval = focusEval,
+            fun decideFor(pkg: String?, hasLauncher: Boolean): MonitorDecision =
+                DailyLimitLogic.decideMonitorAction(
+                    foregroundPackage = pkg,
+                    foregroundHasLauncherIcon = hasLauncher,
+                    alwaysAllowedPackages = alwaysAllowedPackages,
+                    ruleMode = settings.ruleMode,
+                    ruleForPackage = pkg?.let { allRulesByPkg[it] },
+                    focusEval = focusEval,
+                    emergencyStatus = emergencyStatus,
+                    settings = settings,
+                    effectiveDemoMode = effectiveDemo,
+                    usedBlockedMs = effectiveUsedMs,
+                    overtimeMs = effectiveOvertimeMs,
+                    unlockedAnyway = effectiveUnlockedAnyway,
+                    smsSentInCycle = effectiveSmsSent,
+                    lastSmsEpochMs = effectiveLastSmsEpochMs,
+                    nowEpochMs = nowEpoch
+                )
+
+            val primaryDecision = if (AlwaysAllowedApps.isProtectedActivity(foregroundClassName)) {
+                MonitorDecision.AllowUnmonitored
+            } else {
+                decideFor(foregroundPackage, foregroundHasLauncherIcon)
+            }
+
+            var resolvedDecision = primaryDecision
+            var entryPkg: String? = null
+            var entryClass: String? = null
+            var entryTs = 0L
+
+            for (entry in newlyResumedEntries.asReversed()) {
+                if (AlwaysAllowedApps.isProtectedActivity(entry.className)) continue
+                val d = decideFor(entry.packageName, entryHasLauncherIcon(entry.packageName))
+                if (d is MonitorDecision.ShowFocusLock || d is MonitorDecision.ShowLimitReached) {
+                    entryPkg = entry.packageName
+                    entryClass = entry.className
+                    entryTs = entry.timestampMs
+                    if (resolvedDecision is MonitorDecision.AllowUnmonitored ||
+                        resolvedDecision is MonitorDecision.AllowCountingDailyUsage
+                    ) {
+                        resolvedDecision = d
+                    }
+                    break
+                }
+            }
+
+            ForegroundPollEvaluation(
+                decision = resolvedDecision,
+                triggeredEntryPackage = entryPkg,
+                triggeredEntryClassName = entryClass,
+                triggeredEntryTimestampMs = entryTs,
+                focusSnapshot = (focusEval as? FocusEvaluation.Running)?.snapshot,
                 emergencyStatus = emergencyStatus,
-                settings = settings,
-                effectiveDemoMode = effectiveDemo,
-                usedBlockedMs = effectiveUsedMs,
-                overtimeMs = effectiveOvertimeMs,
-                unlockedAnyway = effectiveUnlockedAnyway,
-                smsSentInCycle = effectiveSmsSent,
-                lastSmsEpochMs = effectiveLastSmsEpochMs,
-                nowEpochMs = nowEpoch
+                pauseWarningEvent = warningEvent,
+                pauseExhaustedEvent = exhaustEvent
             )
         }
     }
@@ -658,7 +743,16 @@ class LockInRepository(
             (beforeTotalMs < smsAt && afterTotalMs >= smsAt)
     }
 
-    suspend fun tryAcquireSmsDispatch(): SmsDispatchRequest? = withContext(Dispatchers.IO) {
+    suspend fun tryAcquireSmsDispatch(): SmsDispatchRequest? =
+        tryAcquireSmsDispatchForKind(ParentSmsSender.SMS_KIND_OVERTIME, pauseLimitMinutes = 0)
+
+    suspend fun tryAcquirePauseSmsDispatch(pauseLimitMinutes: Int): SmsDispatchRequest? =
+        tryAcquireSmsDispatchForKind(ParentSmsSender.SMS_KIND_PAUSE, pauseLimitMinutes = pauseLimitMinutes)
+
+    private suspend fun tryAcquireSmsDispatchForKind(
+        smsKind: String,
+        pauseLimitMinutes: Int
+    ): SmsDispatchRequest? = withContext(Dispatchers.IO) {
         val now = deviceClock.nowEpochMs()
         rulesMutex.withLock {
             timerMutex.withLock {
@@ -668,17 +762,24 @@ class LockInRepository(
                 val today = todayDate()
                 val usage = stateDao.getDailyUsage(today) ?: DailyUsageEntity(date = today)
 
-                val overtimeMs = if (effectiveDemo) {
-                    timer.demoOvertimeMs + pendingDemoOvertimeMs
+                val isPause = smsKind == ParentSmsSender.SMS_KIND_PAUSE
+                val eligible = if (isPause) {
+                    val lastPause = if (effectiveDemo) timer.demoLastPauseSmsEpochMs else timer.lastPauseSmsEpochMs
+                    OvertimeLogic.canDispatchPauseSms(
+                        settings = settings,
+                        effectiveDemoMode = effectiveDemo,
+                        lastPauseSmsEpochMs = lastPause,
+                        nowEpochMs = now
+                    )
                 } else {
-                    usage.overtimeMs + pendingRealOvertimeMs
-                }
-                val smsSent = if (effectiveDemo) timer.demoSmsSent else usage.smsSent
-                val lastSmsEpoch = if (effectiveDemo) timer.demoLastSmsEpochMs else timer.lastSmsEpochMs
-                val status = if (effectiveDemo) settings.demoLastSmsStatus else settings.lastSmsStatus
-                val statusAt = if (effectiveDemo) settings.demoLastSmsStatusEpochMs else settings.lastSmsStatusEpochMs
-
-                if (!OvertimeLogic.canDispatchSms(
+                    val overtimeMs = if (effectiveDemo) {
+                        timer.demoOvertimeMs + pendingDemoOvertimeMs
+                    } else {
+                        usage.overtimeMs + pendingRealOvertimeMs
+                    }
+                    val smsSent = if (effectiveDemo) timer.demoSmsSent else usage.smsSent
+                    val lastSmsEpoch = if (effectiveDemo) timer.demoLastSmsEpochMs else timer.lastSmsEpochMs
+                    OvertimeLogic.canDispatchSms(
                         settings = settings,
                         effectiveDemoMode = effectiveDemo,
                         overtimeMs = overtimeMs,
@@ -686,8 +787,20 @@ class LockInRepository(
                         lastSmsEpochMs = lastSmsEpoch,
                         nowEpochMs = now
                     )
-                ) {
-                    return@withLock null
+                }
+                if (!eligible) return@withLock null
+
+                val status = when {
+                    isPause && effectiveDemo -> settings.demoPauseSmsStatus
+                    isPause -> settings.pauseSmsStatus
+                    effectiveDemo -> settings.demoLastSmsStatus
+                    else -> settings.lastSmsStatus
+                }
+                val statusAt = when {
+                    isPause && effectiveDemo -> settings.demoPauseSmsStatusEpochMs
+                    isPause -> settings.pauseSmsStatusEpochMs
+                    effectiveDemo -> settings.demoLastSmsStatusEpochMs
+                    else -> settings.lastSmsStatusEpochMs
                 }
 
                 if (status == OvertimeLogic.SMS_STATUS_SENDING &&
@@ -704,37 +817,51 @@ class LockInRepository(
                 val recipient = OvertimeLogic.resolveSmsRecipient(settings, effectiveDemo) as? SmsRecipientResult.Valid
                     ?: return@withLock null
 
-                val updatedSettings = if (effectiveDemo) {
-                    settings.copy(
-                        demoLastSmsStatus = OvertimeLogic.SMS_STATUS_SENDING,
-                        demoLastSmsStatusDetail = "Sending parent alert...",
-                        demoLastSmsStatusEpochMs = now
-                    )
-                } else {
-                    settings.copy(
-                        lastSmsStatus = OvertimeLogic.SMS_STATUS_SENDING,
-                        lastSmsStatusDetail = "Sending parent alert...",
-                        lastSmsStatusEpochMs = now
-                    )
-                }
+                val updatedSettings = updateSmsStatusFields(
+                    settings = settings,
+                    isDemo = effectiveDemo,
+                    smsKind = smsKind,
+                    status = OvertimeLogic.SMS_STATUS_SENDING,
+                    detail = "Sending parent alert...",
+                    atEpochMs = now
+                )
                 ruleDao.upsertSettings(updatedSettings)
+
+                val message = if (isPause) {
+                    OvertimeLogic.formatPauseAlertMessage(settings.studentName, pauseLimitMinutes)
+                } else {
+                    OvertimeLogic.formatAlertMessage(settings.studentName)
+                }
 
                 SmsDispatchRequest(
                     phoneNumber = recipient.phoneNumber,
-                    message = OvertimeLogic.formatAlertMessage(settings.studentName),
+                    message = message,
                     preferredSubscriptionId = settings.parentSmsSubscriptionId,
-                    isDemo = effectiveDemo
+                    isDemo = effectiveDemo,
+                    smsKind = smsKind
                 )
             }
         }
     }
 
-    suspend fun recordSmsSendConfirmed(isDemo: Boolean, confirmedEpochMs: Long) = withContext(Dispatchers.IO) {
+    suspend fun recordSmsSendConfirmed(
+        isDemo: Boolean,
+        confirmedEpochMs: Long,
+        smsKind: String = ParentSmsSender.SMS_KIND_OVERTIME
+    ) = withContext(Dispatchers.IO) {
         rulesMutex.withLock {
             timerMutex.withLock {
                 val settings = ruleDao.getSettings() ?: AppSettingsEntity()
                 val timer = stateDao.getTimerState() ?: TimerStateEntity()
-                if (isDemo) {
+                if (smsKind == ParentSmsSender.SMS_KIND_PAUSE) {
+                    stateDao.upsertTimerState(
+                        if (isDemo) {
+                            timer.copy(demoLastPauseSmsEpochMs = confirmedEpochMs)
+                        } else {
+                            timer.copy(lastPauseSmsEpochMs = confirmedEpochMs)
+                        }
+                    )
+                } else if (isDemo) {
                     val flushedOvertime = timer.demoOvertimeMs + pendingDemoOvertimeMs
                     pendingDemoOvertimeMs = 0L
                     stateDao.upsertTimerState(
@@ -742,13 +869,6 @@ class LockInRepository(
                             demoOvertimeMs = flushedOvertime,
                             demoSmsSent = true,
                             demoLastSmsEpochMs = confirmedEpochMs
-                        )
-                    )
-                    ruleDao.upsertSettings(
-                        settings.copy(
-                            demoLastSmsStatus = OvertimeLogic.SMS_STATUS_SENT,
-                            demoLastSmsStatusDetail = "SMS confirmed sent",
-                            demoLastSmsStatusEpochMs = confirmedEpochMs
                         )
                     )
                 } else {
@@ -763,37 +883,71 @@ class LockInRepository(
                         )
                     )
                     stateDao.upsertTimerState(timer.copy(lastSmsEpochMs = confirmedEpochMs))
-                    ruleDao.upsertSettings(
-                        settings.copy(
-                            lastSmsStatus = OvertimeLogic.SMS_STATUS_SENT,
-                            lastSmsStatusDetail = "SMS confirmed sent",
-                            lastSmsStatusEpochMs = confirmedEpochMs
-                        )
-                    )
                 }
+                ruleDao.upsertSettings(
+                    updateSmsStatusFields(
+                        settings = settings,
+                        isDemo = isDemo,
+                        smsKind = smsKind,
+                        status = OvertimeLogic.SMS_STATUS_SENT,
+                        detail = "SMS confirmed sent",
+                        atEpochMs = confirmedEpochMs
+                    )
+                )
             }
         }
     }
 
-    suspend fun recordSmsSendFailed(isDemo: Boolean, reason: String, atEpochMs: Long) = withContext(Dispatchers.IO) {
+    suspend fun recordSmsSendFailed(
+        isDemo: Boolean,
+        reason: String,
+        atEpochMs: Long,
+        smsKind: String = ParentSmsSender.SMS_KIND_OVERTIME
+    ) = withContext(Dispatchers.IO) {
         rulesMutex.withLock {
             val settings = ruleDao.getSettings() ?: AppSettingsEntity()
             val cleanReason = reason.trim().ifEmpty { "Unknown carrier error" }
-            val updated = if (isDemo) {
-                settings.copy(
-                    demoLastSmsStatus = OvertimeLogic.SMS_STATUS_FAILED,
-                    demoLastSmsStatusDetail = cleanReason,
-                    demoLastSmsStatusEpochMs = atEpochMs
+            ruleDao.upsertSettings(
+                updateSmsStatusFields(
+                    settings = settings,
+                    isDemo = isDemo,
+                    smsKind = smsKind,
+                    status = OvertimeLogic.SMS_STATUS_FAILED,
+                    detail = cleanReason,
+                    atEpochMs = atEpochMs
                 )
-            } else {
-                settings.copy(
-                    lastSmsStatus = OvertimeLogic.SMS_STATUS_FAILED,
-                    lastSmsStatusDetail = cleanReason,
-                    lastSmsStatusEpochMs = atEpochMs
-                )
-            }
-            ruleDao.upsertSettings(updated)
+            )
         }
+    }
+
+    private fun updateSmsStatusFields(
+        settings: AppSettingsEntity,
+        isDemo: Boolean,
+        smsKind: String,
+        status: String,
+        detail: String,
+        atEpochMs: Long
+    ): AppSettingsEntity = when {
+        smsKind == ParentSmsSender.SMS_KIND_PAUSE && isDemo -> settings.copy(
+            demoPauseSmsStatus = status,
+            demoPauseSmsStatusDetail = detail,
+            demoPauseSmsStatusEpochMs = atEpochMs
+        )
+        smsKind == ParentSmsSender.SMS_KIND_PAUSE -> settings.copy(
+            pauseSmsStatus = status,
+            pauseSmsStatusDetail = detail,
+            pauseSmsStatusEpochMs = atEpochMs
+        )
+        isDemo -> settings.copy(
+            demoLastSmsStatus = status,
+            demoLastSmsStatusDetail = detail,
+            demoLastSmsStatusEpochMs = atEpochMs
+        )
+        else -> settings.copy(
+            lastSmsStatus = status,
+            lastSmsStatusDetail = detail,
+            lastSmsStatusEpochMs = atEpochMs
+        )
     }
 
     suspend fun triggerEmergencyExit(): EmergencyExitStatus = withContext(Dispatchers.IO) {
@@ -901,7 +1055,8 @@ class LockInRepository(
         breakMinutesEach: Int,
         allowedStudyAppPackage: String?,
         allowedStudyAppLabel: String?,
-        isStrictMode: Boolean = false
+        isStrictMode: Boolean = false,
+        pauseLimitMinutes: Int = SystemDConfig.DEFAULT_PAUSE_LIMIT_MINUTES
     ): TimerStateEntity = withContext(Dispatchers.IO) {
         timerMutex.withLock {
             val settings = ruleDao.getSettings() ?: AppSettingsEntity()
@@ -917,7 +1072,8 @@ class LockInRepository(
                 nowEpochMs = deviceClock.nowEpochMs(),
                 nowElapsedMs = deviceClock.nowElapsedMs(),
                 currentBootCount = deviceClock.bootCount(),
-                isStrictMode = isStrictMode
+                isStrictMode = isStrictMode,
+                pauseLimitMinutes = pauseLimitMinutes
             )
             stateDao.upsertTimerState(started)
             started
@@ -997,7 +1153,26 @@ class LockInRepository(
         return when (eval) {
             FocusEvaluation.Idle -> FocusEvaluation.Idle
             is FocusEvaluation.Running -> {
-                val stateToPersist = eval.normalizedState ?: candidateState
+                var stateToPersist = eval.normalizedState ?: candidateState
+                val exhaustEvent = eval.justExhaustedPauseLimit
+                if (exhaustEvent != null && !stateToPersist.pauseExhaustedLogged) {
+                    stateToPersist = stateToPersist.copy(pauseExhaustedLogged = true)
+                    val logDate = Instant.ofEpochMilli(exhaustEvent.scheduledExpiredEpochMs)
+                        .atZone(ZoneId.systemDefault())
+                        .toLocalDate()
+                        .toString()
+                    stateDao.insertSessionLog(
+                        FocusSessionLogEntity(
+                            date = logDate,
+                            startedAtEpochMs = exhaustEvent.startedAtEpochMs,
+                            endedAtEpochMs = exhaustEvent.scheduledExpiredEpochMs,
+                            focusedDurationMs = exhaustEvent.focusedDurationMs,
+                            completed = false,
+                            endedByProof = false,
+                            endedByEmergencyExit = false
+                        )
+                    )
+                }
                 if (stateToPersist != previous) {
                     stateDao.upsertTimerState(stateToPersist)
                 }

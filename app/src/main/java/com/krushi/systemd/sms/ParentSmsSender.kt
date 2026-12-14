@@ -33,8 +33,13 @@ object ParentSmsSender {
 
     const val EXTRA_IS_DEMO = "extra_is_demo"
     const val EXTRA_ATTEMPT_EPOCH_MS = "extra_attempt_epoch_ms"
+    const val EXTRA_SMS_KIND = "extra_sms_kind"
+    const val SMS_KIND_OVERTIME = "OVERTIME"
+    const val SMS_KIND_PAUSE = "PAUSE"
     private const val REQUEST_CODE_SMS_SENT_REAL = 5001
     private const val REQUEST_CODE_SMS_SENT_DEMO = 5002
+    private const val REQUEST_CODE_PAUSE_SMS_SENT_REAL = 5003
+    private const val REQUEST_CODE_PAUSE_SMS_SENT_DEMO = 5004
 
     fun inspectSims(context: Context): SimInspectionResult {
         val defaultSmsSubId = runCatching {
@@ -88,7 +93,8 @@ object ParentSmsSender {
         message: String,
         savedSubId: Int,
         isDemo: Boolean,
-        attemptEpochMs: Long
+        attemptEpochMs: Long,
+        smsKind: String = SMS_KIND_OVERTIME
     ): SmsDispatchResult {
         val appContext = context.applicationContext
         if (!PermissionChecker.hasSendSmsPermission(appContext)) {
@@ -108,7 +114,7 @@ object ParentSmsSender {
         val smsManager = resolveSmsManagerForSubId(appContext, subId)
             ?: return SmsDispatchResult.FailedImmediately("SmsManager unavailable for SIM subscription $subId.")
 
-        val sentIntent = buildSentPendingIntent(appContext, isDemo, attemptEpochMs)
+        val sentIntent = buildSentPendingIntent(appContext, isDemo, attemptEpochMs, smsKind)
         return try {
             val parts = smsManager.divideMessage(message)
             if (parts.size <= 1) {
@@ -148,13 +154,20 @@ object ParentSmsSender {
     private fun buildSentPendingIntent(
         context: Context,
         isDemo: Boolean,
-        attemptEpochMs: Long
+        attemptEpochMs: Long,
+        smsKind: String
     ): PendingIntent {
         val intent = Intent(context, SmsSentReceiver::class.java).apply {
             putExtra(EXTRA_IS_DEMO, isDemo)
             putExtra(EXTRA_ATTEMPT_EPOCH_MS, attemptEpochMs)
+            putExtra(EXTRA_SMS_KIND, smsKind)
         }
-        val code = if (isDemo) REQUEST_CODE_SMS_SENT_DEMO else REQUEST_CODE_SMS_SENT_REAL
+        val code = when {
+            smsKind == SMS_KIND_PAUSE && isDemo -> REQUEST_CODE_PAUSE_SMS_SENT_DEMO
+            smsKind == SMS_KIND_PAUSE -> REQUEST_CODE_PAUSE_SMS_SENT_REAL
+            isDemo -> REQUEST_CODE_SMS_SENT_DEMO
+            else -> REQUEST_CODE_SMS_SENT_REAL
+        }
         return PendingIntent.getBroadcast(
             context,
             code,

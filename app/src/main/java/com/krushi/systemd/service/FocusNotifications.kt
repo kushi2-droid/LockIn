@@ -9,6 +9,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.krushi.systemd.MainActivity
+import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.permissions.PermissionChecker
 import com.krushi.systemd.timer.FocusSessionMath
 import com.krushi.systemd.timer.FocusTimerSnapshot
@@ -18,6 +19,7 @@ object FocusNotifications {
     const val CHANNEL_COMPLETE = "lockin_focus_complete"
     const val NOTIFICATION_ONGOING_ID = 3001
     const val NOTIFICATION_COMPLETE_ID = 3002
+    const val NOTIFICATION_PAUSE_ALERT_ID = 3003
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -57,6 +59,7 @@ object FocusNotifications {
             snapshot == null && dailyLimitActive -> "LockIn · Daily limit monitor"
             snapshot == null -> "LockIn · Focus timer active"
             snapshot.isOnBreak -> "LockIn · Break (${FocusSessionMath.formatMmSs(snapshot.breakRemainingMs)})"
+            snapshot.isPaused && snapshot.isPauseExhausted -> "LockIn · Pause limit ended"
             snapshot.isPaused -> "LockIn · Paused (${FocusSessionMath.formatMmSs(snapshot.focusRemainingMs)})"
             else -> "LockIn · Focus (${FocusSessionMath.formatMmSs(snapshot.focusRemainingMs)})"
         }
@@ -65,7 +68,8 @@ object FocusNotifications {
             snapshot == null && dailyLimitActive -> "Watching blocked apps against today's limit"
             snapshot == null -> "Checking saved session state"
             snapshot.isOnBreak -> "Apps unlocked until break ends"
-            snapshot.isPaused -> "$modeLabel mode · Tap to resume"
+            snapshot.isPaused && snapshot.isPauseExhausted -> "Session logged incomplete · Blocked apps locked"
+            snapshot.isPaused -> "Pause left: ${FocusSessionMath.formatMmSs(snapshot.pauseRemainingMs)} · Tap to resume"
             else -> "$modeLabel mode · ${snapshot.breaksRemaining} break(s) left"
         }
 
@@ -86,10 +90,12 @@ object FocusNotifications {
         postedEpochMs: Long
     ) {
         if (!PermissionChecker.hasNotificationPermission(context)) {
-            Log.w(
-                FocusTimerCoordinator.LOG_TAG,
-                "SESSION_COMPLETE_NOTIFY_SKIPPED reason=POST_NOTIFICATIONS_DENIED"
-            )
+            if (SystemDConfig.isDebugLogEnabled) {
+                Log.w(
+                    FocusTimerCoordinator.LOG_TAG,
+                    "SESSION_COMPLETE_NOTIFY_SKIPPED reason=POST_NOTIFICATIONS_DENIED"
+                )
+            }
             return
         }
         ensureChannels(context)
@@ -113,6 +119,55 @@ object FocusNotifications {
                 ?.notify(NOTIFICATION_COMPLETE_ID, notification)
         } catch (_: SecurityException) {
             // Safe fallback if notification permission was revoked concurrently.
+        }
+    }
+
+    fun postPauseWarningNotification(
+        context: Context,
+        pauseRemainingMs: Long,
+        postedEpochMs: Long
+    ) {
+        if (!PermissionChecker.hasNotificationPermission(context)) return
+        ensureChannels(context)
+        val remainingFormatted = FocusSessionMath.formatMmSs(pauseRemainingMs)
+        val notification = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("LockIn · Pause limit warning")
+            .setContentText("$remainingFormatted of pause time left before blocked apps stay locked.")
+            .setWhen(postedEpochMs)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(mainPendingIntent(context, requestCode = 103))
+            .build()
+        try {
+            context.getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_PAUSE_ALERT_ID, notification)
+        } catch (_: SecurityException) {
+            // Ignore safely.
+        }
+    }
+
+    fun postPauseLimitExpiredNotification(
+        context: Context,
+        pauseLimitMinutes: Int,
+        postedEpochMs: Long
+    ) {
+        if (!PermissionChecker.hasNotificationPermission(context)) return
+        ensureChannels(context)
+        val notification = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("LockIn · Pause limit ended")
+            .setContentText("Pause limit ($pauseLimitMinutes min) ran out. Session logged incomplete; apps stay locked.")
+            .setWhen(postedEpochMs)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(mainPendingIntent(context, requestCode = 104))
+            .build()
+        try {
+            context.getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_PAUSE_ALERT_ID, notification)
+        } catch (_: SecurityException) {
+            // Ignore safely.
         }
     }
 

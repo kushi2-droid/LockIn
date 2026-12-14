@@ -55,7 +55,8 @@ class LockOverlayController(
     private val onUseBreak: () -> Unit,
     private val onUnlockAnyway: () -> Unit,
     private val onEmergencyExit: () -> Unit,
-    private val onEmergencyHoldChanged: (Boolean) -> Unit = {}
+    private val onEmergencyHoldChanged: (Boolean) -> Unit = {},
+    private val onUserDismissed: () -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val windowManager = appContext.getSystemService(WindowManager::class.java)
@@ -126,10 +127,22 @@ class LockOverlayController(
                                 snapshot = current.snapshot,
                                 activeTaskTitle = current.activeTaskTitle,
                                 emergencyStatus = current.emergencyStatus,
-                                onReturnToFocus = { openLockIn(openProofCapture = false) },
-                                onUseBreak = onUseBreak,
-                                onProofAction = { openLockIn(openProofCapture = true) },
-                                onEmergencyExit = onEmergencyExit
+                                onReturnToFocus = {
+                                    onUserDismissed()
+                                    openLockIn(openProofCapture = false)
+                                },
+                                onUseBreak = {
+                                    onUserDismissed()
+                                    onUseBreak()
+                                },
+                                onProofAction = {
+                                    onUserDismissed()
+                                    openLockIn(openProofCapture = true)
+                                },
+                                onEmergencyExit = {
+                                    onUserDismissed()
+                                    onEmergencyExit()
+                                }
                             )
                         }
 
@@ -141,9 +154,18 @@ class LockOverlayController(
                                 overtimeMs = current.overtimeMs,
                                 allowUnlockAnyway = current.allowUnlockAnyway,
                                 emergencyStatus = current.emergencyStatus,
-                                onCloseToHome = { goHome() },
-                                onUnlockAnyway = onUnlockAnyway,
-                                onEmergencyExit = onEmergencyExit
+                                onCloseToHome = {
+                                    onUserDismissed()
+                                    goHome()
+                                },
+                                onUnlockAnyway = {
+                                    onUserDismissed()
+                                    onUnlockAnyway()
+                                },
+                                onEmergencyExit = {
+                                    onUserDismissed()
+                                    onEmergencyExit()
+                                }
                             )
                         }
 
@@ -152,8 +174,14 @@ class LockOverlayController(
                                 blockedAppName = current.appName,
                                 warningState = current.warningState,
                                 emergencyStatus = current.emergencyStatus,
-                                onCloseToHome = { goHome() },
-                                onEmergencyExit = onEmergencyExit,
+                                onCloseToHome = {
+                                    onUserDismissed()
+                                    goHome()
+                                },
+                                onEmergencyExit = {
+                                    onUserDismissed()
+                                    onEmergencyExit()
+                                },
                                 onEmergencyHoldChanged = onEmergencyHoldChanged
                             )
                         }
@@ -167,6 +195,7 @@ class LockOverlayController(
         val container = object : FrameLayout(appContext) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    onUserDismissed()
                     goHome()
                     return true
                 }
@@ -210,12 +239,16 @@ class LockOverlayController(
         runCatching { appContext.startActivity(intent) }
     }
 
-    fun goHome() {
-        hide()
+    fun sendHomeOnly() {
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { appContext.startActivity(intent) }
+    }
+
+    fun goHome() {
+        hide()
+        sendHomeOnly()
     }
 }

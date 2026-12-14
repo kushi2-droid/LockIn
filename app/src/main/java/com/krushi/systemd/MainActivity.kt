@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import com.krushi.systemd.ui.state.RulesViewModel
 import com.krushi.systemd.ui.state.TasksViewModel
 import com.krushi.systemd.ui.theme.LockInColors
 import com.krushi.systemd.ui.theme.LockInTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -118,7 +120,21 @@ private fun LockInRoot(openProofEventSeq: Int) {
         permissionState = PermissionChecker.inspect(context)
     }
 
-    val onVersionTap: () -> Unit = {}
+    val coroutineScope = rememberCoroutineScope()
+    var versionTapCount by rememberSaveable { mutableIntStateOf(0) }
+    val onVersionTap: () -> Unit = {
+        if (SystemDConfig.isDemoBuildEnabled) {
+            val nextCount = versionTapCount + 1
+            if (nextCount >= SystemDConfig.DEMO_TAP_COUNT) {
+                versionTapCount = 0
+                coroutineScope.launch {
+                    app.repository.setDemoMode(!settings.demoMode)
+                }
+            } else {
+                versionTapCount = nextCount
+            }
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         refreshPermissions()
@@ -169,6 +185,7 @@ private fun LockInRoot(openProofEventSeq: Int) {
                 onSelectPreset = focusViewModel::selectPreset,
                 onSelectBreakCount = focusViewModel::selectBreakCount,
                 onAdjustBreakMinutes = focusViewModel::adjustBreakMinutes,
+                onSelectPauseLimit = focusViewModel::selectPauseLimit,
                 onSelectStudyApp = focusViewModel::selectStudyApp,
                 onQuickTaskTitleChange = focusViewModel::onQuickTaskTitleChange,
                 onAddQuickTask = focusViewModel::addQuickTaskForSession,
@@ -192,6 +209,8 @@ private fun LockInRoot(openProofEventSeq: Int) {
                 onToggleAppBlocked = rulesViewModel::setAppBlocked,
                 onRulesSearchChange = rulesViewModel::onSearchQueryChange,
                 onSaveParentAlertSettings = rulesViewModel::saveParentAlertSettings,
+                onShareDebugLogs = rulesViewModel::shareDebugLogs,
+                onDeleteDebugLogs = rulesViewModel::deleteDebugLogs,
                 onOpenProofCapture = proofViewModel::openProofCapture
             )
         }

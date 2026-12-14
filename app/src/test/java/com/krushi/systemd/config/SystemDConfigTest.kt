@@ -54,8 +54,18 @@ class SystemDConfigTest {
         assertEquals(5 * 60_000L, SystemDConfig.EMERGENCY_EXIT_UNLOCK_MS)
         assertEquals(5 * 60_000L, SystemDConfig.EMERGENCY_EXIT_COOLDOWN_MS)
         assertEquals(1_500L, SystemDConfig.PROOF_VERIFIED_BANNER_MS)
-        assertFalse(SystemDConfig.isDemoBuildEnabled)
-        assertFalse(SystemDConfig.effectiveDemoMode(true))
+        assertTrue(SystemDConfig.isDemoBuildEnabled)
+        assertTrue(SystemDConfig.isDebugLogEnabled)
+        assertTrue(SystemDConfig.effectiveDemoMode(true))
         assertFalse(SystemDConfig.effectiveDemoMode(false))
+
+        assertEquals(listOf(10, 15, 20), SystemDConfig.PAUSE_LIMIT_PRESETS_MINUTES)
+        assertEquals(15, SystemDConfig.DEFAULT_PAUSE_LIMIT_MINUTES)
+        assertEquals(2 * 60_000L, SystemDConfig.pauseWarningBeforeEndMs(demoMode = false))
+        assertEquals(5_000L, SystemDConfig.pauseWarningBeforeEndMs(demoMode = true))
+        assertEquals(10 * 60_000L, SystemDConfig.pauseLimitThresholdMs(10, demoMode = false))
+        assertEquals(10_000L, SystemDConfig.pauseLimitThresholdMs(20, demoMode = true))
+        assertEquals(2L * 1024L * 1024L, SystemDConfig.TEST_LOG_MAX_BYTES)
+        assertEquals(7L, SystemDConfig.TEST_LOG_RETENTION_DAYS)
     }
 }

@@ -140,4 +140,50 @@ class OvertimeLogicTest {
             )
         )
     }
+
+    @Test
+    fun pauseAlertMessageAnd24HourCooldownAreIndependentFromOvertime() {
+        assertEquals(
+            "LockIn: Aarav paused a study session for more than 15 minutes.",
+            OvertimeLogic.formatPauseAlertMessage("  Aarav ", 15)
+        )
+        assertEquals(
+            "LockIn: Your student paused a study session for more than 20 minutes.",
+            OvertimeLogic.formatPauseAlertMessage("   ", 20)
+        )
+
+        val settings = AppSettingsEntity(
+            parentPhone = "9876543210",
+            parentAlertsEnabled = true
+        )
+        val sentAt = 200_000_000L
+        assertFalse(
+            OvertimeLogic.canDispatchPauseSms(
+                settings = settings,
+                effectiveDemoMode = false,
+                lastPauseSmsEpochMs = sentAt,
+                nowEpochMs = sentAt + 23 * 60 * 60_000L
+            )
+        )
+        assertTrue(
+            OvertimeLogic.canDispatchPauseSms(
+                settings = settings,
+                effectiveDemoMode = false,
+                lastPauseSmsEpochMs = sentAt,
+                nowEpochMs = sentAt + SystemDConfig.PARENT_SMS_COOLDOWN_MS
+            )
+        )
+
+        // Separate from overtime cooldown
+        assertTrue(
+            OvertimeLogic.canDispatchSms(
+                settings = settings,
+                effectiveDemoMode = false,
+                overtimeMs = SystemDConfig.PARENT_SMS_TRIGGER_MS,
+                smsSentInCycle = false,
+                lastSmsEpochMs = 0L,
+                nowEpochMs = sentAt + 60_000L
+            )
+        )
+    }
 }

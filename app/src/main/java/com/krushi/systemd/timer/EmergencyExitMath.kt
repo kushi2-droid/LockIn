@@ -84,25 +84,27 @@ object EmergencyExitMath {
 
         var incompleteLog: FocusSessionLogEntity? = null
         val clearedOrBase = if (state.isSessionActive) {
-            val focusEval = FocusSessionMath.evaluate(state, nowEpochMs, nowElapsedMs, currentBootCount)
-            val focusedElapsedMs = when (focusEval) {
-                is FocusEvaluation.Running -> focusEval.snapshot.focusedElapsedMs
-                is FocusEvaluation.Completed -> focusEval.focusedDurationMs
-                FocusEvaluation.Idle -> state.focusedAccumulatedMs
+            if (!state.pauseExhaustedLogged) {
+                val focusEval = FocusSessionMath.evaluate(state, nowEpochMs, nowElapsedMs, currentBootCount)
+                val focusedElapsedMs = when (focusEval) {
+                    is FocusEvaluation.Running -> focusEval.snapshot.focusedElapsedMs
+                    is FocusEvaluation.Completed -> focusEval.focusedDurationMs
+                    FocusEvaluation.Idle -> state.focusedAccumulatedMs
+                }
+                val logDate = Instant.ofEpochMilli(nowEpochMs)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDate()
+                    .toString()
+                incompleteLog = FocusSessionLogEntity(
+                    date = logDate,
+                    startedAtEpochMs = state.sessionStartEpochMs,
+                    endedAtEpochMs = nowEpochMs,
+                    focusedDurationMs = focusedElapsedMs,
+                    completed = false,
+                    endedByProof = false,
+                    endedByEmergencyExit = true
+                )
             }
-            val logDate = Instant.ofEpochMilli(nowEpochMs)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
-                .toString()
-            incompleteLog = FocusSessionLogEntity(
-                date = logDate,
-                startedAtEpochMs = state.sessionStartEpochMs,
-                endedAtEpochMs = nowEpochMs,
-                focusedDurationMs = focusedElapsedMs,
-                completed = false,
-                endedByProof = false,
-                endedByEmergencyExit = true
-            )
             FocusSessionMath.clearSessionState(state)
         } else {
             state

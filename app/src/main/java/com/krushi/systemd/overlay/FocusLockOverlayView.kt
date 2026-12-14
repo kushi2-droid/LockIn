@@ -100,8 +100,19 @@ fun FocusLockOverlayView(
                 if (snapshot.isPaused) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Timer is paused in Normal mode. Blocked apps stay locked.",
-                        color = LockInColors.Muted,
+                        text = when {
+                            snapshot.isPauseExhausted ->
+                                "Pause limit ran out — session logged incomplete. Blocked apps stay locked."
+                            snapshot.isPauseWarningActive ->
+                                "Warning: pause ends in ${FocusSessionMath.formatMmSs(snapshot.pauseRemainingMs)}. Blocked apps stay locked."
+                            else ->
+                                "Paused in Normal mode · Pause left ${FocusSessionMath.formatMmSs(snapshot.pauseRemainingMs)}. Blocked apps stay locked."
+                        },
+                        color = if (snapshot.isPauseWarningActive || snapshot.isPauseExhausted) {
+                            LockInColors.Red
+                        } else {
+                            LockInColors.Muted
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
                 }

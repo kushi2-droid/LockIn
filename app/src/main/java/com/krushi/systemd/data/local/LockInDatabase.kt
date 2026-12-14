@@ -28,7 +28,7 @@ import com.krushi.systemd.data.local.entity.TimerStateEntity
         ProofRecordEntity::class,
         FocusSessionLogEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(LockInTypeConverters::class)
@@ -87,6 +87,29 @@ abstract class LockInDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN pauseSmsStatus TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN pauseSmsStatusDetail TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN pauseSmsStatusEpochMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN demoPauseSmsStatus TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN demoPauseSmsStatusDetail TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN demoPauseSmsStatusEpochMs INTEGER NOT NULL DEFAULT 0")
+                // Require re-agreement once pause-limit alerts are introduced alongside overtime alerts.
+                db.execSQL("UPDATE app_settings SET parentAlertsEnabled = 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN pauseLimitMinutes INTEGER NOT NULL DEFAULT 15")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN pauseLimitMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN pausedAccumulatedMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN pauseStartEpochMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN pauseStartElapsedRealtimeMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN pauseWarningNotified INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN pauseExhausted INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN pauseExhaustedLogged INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN lastPauseSmsEpochMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE timer_state ADD COLUMN demoLastPauseSmsEpochMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: LockInDatabase? = null
 
@@ -97,7 +120,7 @@ abstract class LockInDatabase : RoomDatabase() {
                     LockInDatabase::class.java,
                     "lockin.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

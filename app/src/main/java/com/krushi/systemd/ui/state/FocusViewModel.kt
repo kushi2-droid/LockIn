@@ -31,6 +31,7 @@ data class SessionSetupDraft(
     val presetMinutes: Int = SystemDConfig.MIN_SESSION_MINUTES,
     val breakCount: Int = 1,
     val breakMinutesEach: Int = 5,
+    val pauseLimitMinutes: Int = SystemDConfig.DEFAULT_PAUSE_LIMIT_MINUTES,
     val allowedStudyAppPackage: String? = null,
     val allowedStudyAppLabel: String? = null,
     val quickTaskTitle: String = ""
@@ -82,6 +83,8 @@ class FocusViewModel(
                 emit(FocusEvaluation.Idle)
                 return@flow
             }
+            var syncedPauseWarning = timerState.pauseWarningNotified
+            var syncedPauseExhausted = timerState.pauseExhaustedLogged
             while (true) {
                 val eval = FocusSessionMath.evaluate(
                     state = timerState,
@@ -99,10 +102,31 @@ class FocusViewModel(
                     break
                 } else {
                     emit(eval)
-                    if (eval !is FocusEvaluation.Running || eval.snapshot.isPaused) break
-                    val remaining = eval.snapshot.displayRemainingMs.coerceAtLeast(1L)
-                    val mod = remaining % 1_000L
-                    val waitMs = ((if (mod == 0L) 1_000L else mod) + 25L).coerceAtMost(remaining + 25L)
+                    if (eval !is FocusEvaluation.Running) break
+                    if (eval.justEnteredPauseWarning != null && !syncedPauseWarning) {
+                        syncedPauseWarning = true
+                        FocusTimerCoordinator.syncAndRecover(
+                            context = appContext,
+                            sourceTag = "FocusViewModelPauseWarning",
+                            allowServiceStart = true
+                        )
+                    }
+                    if (eval.justExhaustedPauseLimit != null && !syncedPauseExhausted) {
+                        syncedPauseExhausted = true
+                        FocusTimerCoordinator.syncAndRecover(
+                            context = appContext,
+                            sourceTag = "FocusViewModelPauseExhausted",
+                            allowServiceStart = true
+                        )
+                    }
+                    if (eval.snapshot.isPaused && eval.snapshot.isPauseExhausted) break
+                    val targetMs = if (eval.snapshot.isPaused) {
+                        eval.snapshot.pauseRemainingMs.coerceAtLeast(1L)
+                    } else {
+                        eval.snapshot.displayRemainingMs.coerceAtLeast(1L)
+                    }
+                    val mod = targetMs % 1_000L
+                    val waitMs = ((if (mod == 0L) 1_000L else mod) + 25L).coerceAtMost(targetMs + 25L)
                     delay(waitMs)
                 }
             }
@@ -218,6 +242,11 @@ class FocusViewModel(
         setupDraftFlow.value = current.copy(breakMinutesEach = next)
     }
 
+    fun selectPauseLimit(minutes: Int) {
+        if (minutes !in SystemDConfig.PAUSE_LIMIT_PRESETS_MINUTES) return
+        setupDraftFlow.value = setupDraftFlow.value.copy(pauseLimitMinutes = minutes)
+    }
+
     fun selectStudyApp(app: InstalledAppInfo?) {
         setupDraftFlow.value = setupDraftFlow.value.copy(
             allowedStudyAppPackage = app?.packageName,
@@ -259,7 +288,8 @@ class FocusViewModel(
                 breakMinutesEach = draft.breakMinutesEach,
                 allowedStudyAppPackage = draft.allowedStudyAppPackage,
                 allowedStudyAppLabel = draft.allowedStudyAppLabel,
-                isStrictMode = isStrictMode
+                isStrictMode = isStrictMode,
+                pauseLimitMinutes = draft.pauseLimitMinutes
             )
             isSetupOpenFlow.value = false
             FocusTimerCoordinator.syncAndRecover(
