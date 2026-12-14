@@ -2,7 +2,7 @@
 
 LockIn is an offline Android screen-time reduction app built for students as a **DTI (Design Thinking and Innovation)** college project. It adds deliberate friction around distracting apps using focus timers, daily usage limits, proof-of-study checks, and a waking-years usage metric—without accounts, servers, or internet access.
 
-> **Status note:** Stages 1 through 6 plus Pause Limit, entry-level blocking, and debug test logging (Matte Hardware setup/theme, Room storage, to-do list, Blacklist/Whitelist app rules, focus timer/breaks/Normal vs Strict modes with Normal pause limits, time-of-day floating pill, entry-level `UsageStatsManager` detection, Focus Lock & Daily Limit overlays, deferred tomorrow rule-loosening, 10s Emergency Exit, 8m Overtime Warning + Red Pill, opt-in OS-confirmed Overtime & Pause Parent SMS alerts + 10m post-overtime lock, offline ML Kit proof verification / Proof Vault, and debug-only MediaStore test log) have been tested on physical Android phones. Features marked **Planned** are in upcoming stages.
+> **Status note:** Stages 1 through 7 (Matte Hardware setup/theme, Room storage, to-do list, Blacklist/Whitelist app rules, focus timer/breaks/Normal vs Strict modes with Normal pause limits, time-of-day floating pill, entry-level `UsageStatsManager` detection, Focus Lock & Daily Limit overlays, deferred tomorrow rule-loosening, 10s Emergency Exit, 8m Overtime Warning + Red Pill, opt-in OS-confirmed Overtime & Pause Parent SMS alerts + 10m post-overtime lock, offline ML Kit proof verification / Proof Vault, debug-only MediaStore test log, and Stage 7 Waking Years + receipt-style PNG/PDF Time Report export) have been tested on physical Android phones. Features marked **Planned** remain.
 
 ---
 
@@ -18,7 +18,8 @@ LockIn is an offline Android screen-time reduction app built for students as a *
 | Overtime, pause limit & parent SMS | Done | 8-minute warning screen (5s) -> red warning pill, opt-in OS-confirmed parent SMS at 10m overtime or exceeded Normal pause limit (independent 24h cooldowns, explicit dual-preview agreement), and hard lock without Unlock anyway past 10m overtime |
 | Proof of study checks | Done | Live camera photo or session-modified PDF, SHA-256 & 64-bit `dHash` duplicate checks, offline ML Kit OCR (`>= 15` words + task keyword), Proof Vault, and Strict early finish |
 | Automatic test log (debug builds) | Done | Debug-only MediaStore change log (`Downloads/LockIn/lockin_log_DATE.txt`, 2 MB max, 7-day retention, Share/Delete controls, zero PII; disabled in release builds) |
-| Waking-years metric & report export | Planned | 7-day rolling usage projection (`(daily hours / 16) x 50`) with PNG and PDF export |
+| Waking-years metric & report export | Done | 7-day rolling usage projection (`(daily hours / 16) x 50`), 8-segment per-app daily averages, weekly summary, and receipt-style PNG (`Pictures/LockIn`) & PDF (`Downloads/LockIn`) export |
+| Signed release APK | Planned | R8-optimized signed release build (Demo mode & debug logging stripped) verified by clean install on device |
 
 ---
 
