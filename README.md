@@ -2,7 +2,7 @@
 
 LockIn is an offline Android screen-time reduction app built for students as a **DTI (Design Thinking and Innovation)** college project. It adds deliberate friction around distracting apps using focus timers, daily usage limits, proof-of-study checks, and a waking-years usage metric—without accounts, servers, or internet access.
 
-> **Status note:** Stages 1 through 7 (Matte Hardware setup/theme, Room storage, to-do list, Blacklist/Whitelist app rules, focus timer/breaks/Normal vs Strict modes with Normal pause limits, time-of-day floating pill, entry-level `UsageStatsManager` detection, Focus Lock & Daily Limit overlays, deferred tomorrow rule-loosening, 10s Emergency Exit, 8m Overtime Warning + Red Pill, opt-in OS-confirmed Overtime & Pause Parent SMS alerts + 10m post-overtime lock, offline ML Kit proof verification / Proof Vault, debug-only MediaStore test log, and Stage 7 Waking Years + receipt-style PNG/PDF Time Report export) have been tested on physical Android phones. Features marked **Planned** remain.
+> **Status note:** All 8 build stages (Matte Hardware setup/theme, Room storage, to-do list, Blacklist/Whitelist app rules, focus timer/breaks/Normal vs Strict modes with Normal pause limits, time-of-day floating pill, entry-level `UsageStatsManager` detection, Focus Lock & Daily Limit overlays, deferred tomorrow rule-loosening, 10s Emergency Exit, 8m Overtime Warning + Red Pill, opt-in OS-confirmed Overtime & Pause Parent SMS alerts + 10m post-overtime lock, offline ML Kit proof verification / Proof Vault, debug-only MediaStore test log, Waking Years + receipt-style PNG/PDF Time Report export, and R8-optimized signed release APK clean install) have been tested on physical Android phones.
 
 ---
 
@@ -19,7 +19,7 @@ LockIn is an offline Android screen-time reduction app built for students as a *
 | Proof of study checks | Done | Live camera photo or session-modified PDF, SHA-256 & 64-bit `dHash` duplicate checks, offline ML Kit OCR (`>= 15` words + task keyword), Proof Vault, and Strict early finish |
 | Automatic test log (debug builds) | Done | Debug-only MediaStore change log (`Downloads/LockIn/lockin_log_DATE.txt`, 2 MB max, 7-day retention, Share/Delete controls, zero PII; disabled in release builds) |
 | Waking-years metric & report export | Done | 7-day rolling usage projection (`(daily hours / 16) x 50`), 8-segment per-app daily averages, weekly summary, and receipt-style PNG (`Pictures/LockIn`) & PDF (`Downloads/LockIn`) export |
-| Signed release APK | Planned | R8-optimized signed release build (Demo mode & debug logging stripped) verified by clean install on device |
+| Signed release APK | Done | R8-optimized signed release build (Demo mode & debug logging stripped) verified by clean install on device |
 
 ---
 
@@ -60,6 +60,16 @@ LockIn is an offline Android screen-time reduction app built for students as a *
    adb install -r app/build/outputs/apk/debug/app-debug.apk
    ```
 4. During setup, grant **Usage Access** and **Display Over Other Apps** to continue. **Notifications** and **Battery exemption** can be skipped and granted later. `SEND_SMS` is only requested when turning on parent alerts, and `CAMERA` is only requested at first proof capture.
+
+### Signed Release APK
+To build a signed release APK (`app/build/outputs/apk/release/app-release.apk`, with Demo mode and debug logging stripped and R8 enabled):
+1. Generate a local `.jks` keystore outside the repository (e.g. via `keytool`) and create a gitignored `keystore.properties` file in the project root with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
+2. Build and install:
+   ```powershell
+   .\gradlew.bat assembleRelease
+   adb install app/build/outputs/apk/release/app-release.apk
+   ```
+*(Keep `.jks`/`.keystore` and `keystore.properties` untracked—never commit signing keys.)*
 
 ---
 
