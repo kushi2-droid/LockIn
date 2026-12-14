@@ -30,13 +30,38 @@ android {
     }
 
     signingConfigs {
-        val storePath = keystoreProperties.getProperty("storeFile")?.trim()
-        if (!storePath.isNullOrEmpty() && file(storePath).isFile) {
+        val localStorePath = keystoreProperties.getProperty("storeFile")?.trim()
+        val envStorePath = System.getenv("KEYSTORE_FILE")?.trim()
+        val releaseConfig = when {
+            !localStorePath.isNullOrEmpty() && file(localStorePath).isFile -> {
+                Triple(
+                    file(localStorePath),
+                    keystoreProperties.getProperty("storePassword"),
+                    keystoreProperties.getProperty("keyAlias") to keystoreProperties.getProperty("keyPassword")
+                )
+            }
+
+            !envStorePath.isNullOrEmpty() && file(envStorePath).isFile -> {
+                Triple(
+                    file(envStorePath),
+                    System.getenv("KEYSTORE_PASSWORD"),
+                    System.getenv("KEY_ALIAS")?.trim() to System.getenv("KEY_PASSWORD")
+                )
+            }
+
+            else -> null
+        }
+
+        if (releaseConfig != null &&
+            !releaseConfig.second.isNullOrEmpty() &&
+            !releaseConfig.third.first.isNullOrEmpty() &&
+            !releaseConfig.third.second.isNullOrEmpty()
+        ) {
             create("release") {
-                storeFile = file(storePath)
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = releaseConfig.first
+                storePassword = releaseConfig.second
+                keyAlias = releaseConfig.third.first
+                keyPassword = releaseConfig.third.second
             }
         }
     }

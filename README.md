@@ -1,5 +1,7 @@
 # LockIn
 
+[![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-FF5500?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kushi2-droid/LockIn/releases/latest)
+
 LockIn is an offline Android screen-time reduction app built for students as a **DTI (Design Thinking and Innovation)** college project. It adds deliberate friction around distracting apps using focus timers, daily usage limits, proof-of-study checks, and a waking-years usage metric—without accounts, servers, or internet access.
 
 > **Status note:** All 8 build stages (Matte Hardware setup/theme, Room storage, to-do list, Blacklist/Whitelist app rules, focus timer/breaks/Normal vs Strict modes with Normal pause limits, time-of-day floating pill, entry-level `UsageStatsManager` detection, Focus Lock & Daily Limit overlays, deferred tomorrow rule-loosening, 10s Emergency Exit, 8m Overtime Warning + Red Pill, opt-in OS-confirmed Overtime & Pause Parent SMS alerts + 10m post-overtime lock, offline ML Kit proof verification / Proof Vault, debug-only MediaStore test log, Waking Years + receipt-style PNG/PDF Time Report export, and R8-optimized signed release APK clean install) have been tested on physical Android phones.
