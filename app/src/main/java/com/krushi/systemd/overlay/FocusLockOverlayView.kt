@@ -19,10 +19,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,12 +48,9 @@ fun FocusLockOverlayView(
     emergencyStatus: EmergencyExitStatus,
     onReturnToFocus: () -> Unit,
     onUseBreak: () -> Unit,
+    onProofAction: () -> Unit,
     onEmergencyExit: () -> Unit
 ) {
-    var proofStageNote by remember(blockedAppName, snapshot.isStrictMode) {
-        mutableStateOf<String?>(null)
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -152,19 +145,8 @@ fun FocusLockOverlayView(
                 if (snapshot.isStrictMode) {
                     OverlayProofActionButton(
                         proofState = snapshot.proofButtonState,
-                        onTapActive = {
-                            proofStageNote = "Proof capture and verification will be added in Stage 6."
-                        }
+                        onTapActive = onProofAction
                     )
-                    if (proofStageNote != null) {
-                        MatteCard {
-                            Text(
-                                text = proofStageNote.orEmpty(),
-                                color = LockInColors.Muted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
                 }
             }
         }

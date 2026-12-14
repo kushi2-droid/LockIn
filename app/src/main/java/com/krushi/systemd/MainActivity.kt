@@ -1,5 +1,6 @@
 package com.krushi.systemd
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -9,11 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,32 +26,54 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.data.local.entity.AppSettingsEntity
 import com.krushi.systemd.permissions.PermissionChecker
+import com.krushi.systemd.ui.components.ProofCaptureDialog
+import com.krushi.systemd.ui.components.ProofVerifiedBannerOverlay
 import com.krushi.systemd.ui.screens.LockInHomeScreen
 import com.krushi.systemd.ui.screens.PermissionChecklistScreen
 import com.krushi.systemd.ui.state.FocusViewModel
+import com.krushi.systemd.ui.state.ProofViewModel
 import com.krushi.systemd.ui.state.RulesViewModel
 import com.krushi.systemd.ui.state.TasksViewModel
 import com.krushi.systemd.ui.theme.LockInColors
 import com.krushi.systemd.ui.theme.LockInTheme
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private var openProofEventSeq by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         enableEdgeToEdge()
         setContent {
             LockInTheme {
-                LockInRoot()
+                LockInRoot(openProofEventSeq = openProofEventSeq)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(incoming: Intent?) {
+        if (incoming?.getBooleanExtra(EXTRA_OPEN_PROOF_CAPTURE, false) == true) {
+            incoming.removeExtra(EXTRA_OPEN_PROOF_CAPTURE)
+            openProofEventSeq += 1
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_PROOF_CAPTURE = "extra_open_proof_capture"
     }
 }
 
 @Composable
-private fun LockInRoot() {
+private fun LockInRoot(openProofEventSeq: Int) {
     val context = LocalContext.current
     val app = context.applicationContext as LockInApplication
-    val scope = rememberCoroutineScope()
 
     val focusViewModel: FocusViewModel = viewModel(
         factory = FocusViewModel.Factory(
@@ -66,6 +89,9 @@ private fun LockInRoot() {
     val rulesViewModel: RulesViewModel = viewModel(
         factory = RulesViewModel.Factory(app, app.repository, app.installedAppsProvider)
     )
+    val proofViewModel: ProofViewModel = viewModel(
+        factory = ProofViewModel.Factory(app)
+    )
 
     val settings by app.repository.observeSettings().collectAsStateWithLifecycle(
         initialValue = AppSettingsEntity()
@@ -73,6 +99,13 @@ private fun LockInRoot() {
     val focusState by focusViewModel.uiState.collectAsStateWithLifecycle()
     val tasksState by tasksViewModel.uiState.collectAsStateWithLifecycle()
     val rulesState by rulesViewModel.uiState.collectAsStateWithLifecycle()
+    val proofState by proofViewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(openProofEventSeq) {
+        if (openProofEventSeq > 0) {
+            proofViewModel.openProofCapture()
+        }
+    }
 
     var permissionState by remember {
         mutableStateOf(PermissionChecker.inspect(context))
@@ -80,32 +113,19 @@ private fun LockInRoot() {
     var showChecklist by rememberSaveable {
         mutableStateOf(!permissionState.canContinue)
     }
-    var versionTapCount by rememberSaveable { mutableIntStateOf(0) }
 
     val refreshPermissions = {
         permissionState = PermissionChecker.inspect(context)
     }
 
-    val onVersionTap: () -> Unit = {
-        if (SystemDConfig.isDemoBuildEnabled) {
-            val nextCount = versionTapCount + 1
-            if (nextCount >= SystemDConfig.DEMO_TAP_COUNT) {
-                val nextDemo = !settings.demoMode
-                versionTapCount = 0
-                scope.launch {
-                    app.repository.setDemoMode(nextDemo)
-                }
-            } else {
-                versionTapCount = nextCount
-            }
-        }
-    }
+    val onVersionTap: () -> Unit = {}
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         refreshPermissions()
         focusViewModel.refreshOnResume()
         tasksViewModel.refreshDate()
         rulesViewModel.refreshInstalledApps()
+        proofViewModel.refreshDate()
     }
 
     BackHandler(enabled = showChecklist && permissionState.canContinue) {
@@ -171,8 +191,23 @@ private fun LockInRoot() {
                 onSetDailyLimitMinutes = rulesViewModel::setDailyLimitMinutes,
                 onToggleAppBlocked = rulesViewModel::setAppBlocked,
                 onRulesSearchChange = rulesViewModel::onSearchQueryChange,
-                onSaveParentAlertSettings = rulesViewModel::saveParentAlertSettings
+                onSaveParentAlertSettings = rulesViewModel::saveParentAlertSettings,
+                onOpenProofCapture = proofViewModel::openProofCapture
             )
         }
+
+        ProofCaptureDialog(
+            uiState = proofState,
+            onDismiss = proofViewModel::closeProofCapture,
+            onSelectTask = proofViewModel::selectTask,
+            onPrepareCameraUri = proofViewModel::createLivePhotoTarget,
+            onCameraExternalStarted = { app.setProofCaptureInProgress(true) },
+            onCameraExternalFinished = { app.setProofCaptureInProgress(false) },
+            onCameraResult = proofViewModel::submitCapturedPhoto,
+            onCameraPermissionDenied = proofViewModel::reportCameraPermissionDenied,
+            onPdfResult = proofViewModel::submitPickedPdf
+        )
+
+        ProofVerifiedBannerOverlay(visible = proofState.verifiedBannerVisible)
     }
 }

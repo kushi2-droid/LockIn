@@ -107,19 +107,18 @@ class Stage4InstrumentedTest {
 
         try {
             repo.ensureDefaults()
-            repo.setDemoMode(true)
             assertEquals(RuleUpdateOutcome.APPLIED_NOW, repo.setDailyLimitMinutesWithOutcome(30))
             assertEquals(
                 RuleUpdateOutcome.APPLIED_NOW,
                 repo.setAppBlockedWithOutcome("com.instagram.android", "Instagram", true, emptySet())
             )
 
-            // Use 20s in Demo mode -> hits limit and shows Limit Reached
+            // Use 30m limit -> hits limit and shows Limit Reached
             val reachedDecision = repo.evaluateForegroundAndRecordUsage(
                 foregroundPackage = "com.instagram.android",
                 foregroundHasLauncherIcon = true,
                 alwaysAllowedPackages = emptySet(),
-                attributionDeltasMs = mapOf("com.instagram.android" to 20_000L)
+                attributionDeltasMs = mapOf("com.instagram.android" to 30 * 60_000L)
             )
             assertTrue(reachedDecision is MonitorDecision.ShowLimitReached)
 

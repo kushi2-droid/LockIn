@@ -58,6 +58,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation(libs.mlkit.text.recognition)
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)

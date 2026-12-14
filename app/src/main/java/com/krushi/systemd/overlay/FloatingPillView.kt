@@ -48,6 +48,7 @@ import com.krushi.systemd.ui.components.EightSegmentBar
 import com.krushi.systemd.ui.theme.LockInColors
 import com.krushi.systemd.ui.theme.LockInDimens
 import com.krushi.systemd.ui.theme.LockInPillTimerTextStyle
+import com.krushi.systemd.ui.theme.LockInVerifiedPillTextStyle
 import com.krushi.systemd.ui.theme.LockInWarningPillTextStyle
 import com.krushi.systemd.ui.theme.floatingPillPaletteForHour
 import java.time.LocalTime
@@ -55,6 +56,7 @@ import java.time.LocalTime
 sealed interface FloatingPillContent {
     data class Focus(val snapshot: FocusTimerSnapshot) : FloatingPillContent
     data class Warning(val warningState: OvertimeWarningState) : FloatingPillContent
+    data object Verified : FloatingPillContent
 }
 
 @Composable
@@ -130,6 +132,32 @@ fun FloatingPillView(
     }
 
     when (content) {
+        FloatingPillContent.Verified -> {
+            Row(
+                modifier = Modifier
+                    .width(LockInDimens.PillWidthVerified)
+                    .height(LockInDimens.PillHeight)
+                    .clip(pillShape)
+                    .background(LockInColors.Green)
+                    .then(gestureModifier)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                VerifiedTickGlyph(
+                    color = LockInColors.Card,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "PROOF VERIFIED",
+                    color = LockInColors.Card,
+                    style = LockInVerifiedPillTextStyle,
+                    maxLines = 1
+                )
+            }
+        }
+
         is FloatingPillContent.Warning -> {
             Row(
                 modifier = Modifier
@@ -305,6 +333,31 @@ private fun ShieldGlyph(
             color = color,
             style = Stroke(
                 width = 1.5.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
+}
+
+@Composable
+private fun VerifiedTickGlyph(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.14f, h * 0.54f)
+            lineTo(w * 0.42f, h * 0.80f)
+            lineTo(w * 0.86f, h * 0.22f)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(
+                width = 2.2.dp.toPx(),
                 cap = StrokeCap.Round,
                 join = StrokeJoin.Round
             )

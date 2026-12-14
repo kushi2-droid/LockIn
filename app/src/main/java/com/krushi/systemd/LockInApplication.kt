@@ -5,6 +5,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.krushi.systemd.apps.InstalledAppsProvider
+import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.data.local.LockInDatabase
 import com.krushi.systemd.data.repository.LockInRepository
 import com.krushi.systemd.service.FocusTimerCoordinator
@@ -29,6 +30,20 @@ class LockInApplication : Application() {
 
     private val _isAppInForeground = MutableStateFlow(false)
     val isAppInForeground: StateFlow<Boolean> = _isAppInForeground.asStateFlow()
+
+    private val _isProofCaptureInProgress = MutableStateFlow(false)
+    val isProofCaptureInProgress: StateFlow<Boolean> = _isProofCaptureInProgress.asStateFlow()
+
+    private val _proofVerifiedUntilElapsedMs = MutableStateFlow(0L)
+    val proofVerifiedUntilElapsedMs: StateFlow<Long> = _proofVerifiedUntilElapsedMs.asStateFlow()
+
+    fun setProofCaptureInProgress(active: Boolean) {
+        _isProofCaptureInProgress.value = active
+    }
+
+    fun triggerProofVerifiedBanner() {
+        _proofVerifiedUntilElapsedMs.value = deviceClock.nowElapsedMs() + SystemDConfig.PROOF_VERIFIED_BANNER_MS
+    }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

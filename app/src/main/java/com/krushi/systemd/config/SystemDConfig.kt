@@ -25,10 +25,14 @@ object SystemDConfig {
     const val SMS_RETRY_COOLDOWN_MS = 60_000L
 
     val isDemoBuildEnabled: Boolean
-        get() = BuildConfig.DEBUG
+        get() = false
 
-    fun effectiveDemoMode(savedDemoMode: Boolean): Boolean =
-        isDemoBuildEnabled && savedDemoMode
+    fun effectiveDemoMode(savedDemoMode: Boolean): Boolean = false
+
+    const val OCR_MIN_WORDS = 15
+    const val OCR_KEYWORD_CHECK_ENABLED = true
+    const val PROOF_MAX_PERCEPTUAL_DISTANCE = 8
+    const val PROOF_MAX_PDF_PAGES_FOR_OCR = 3
 
     const val PROOF_VERIFIED_BANNER_MS = 1_500L
     const val MONITOR_POLL_INTERVAL_MS = 120L

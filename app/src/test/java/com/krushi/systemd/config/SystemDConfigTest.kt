@@ -54,7 +54,8 @@ class SystemDConfigTest {
         assertEquals(5 * 60_000L, SystemDConfig.EMERGENCY_EXIT_UNLOCK_MS)
         assertEquals(5 * 60_000L, SystemDConfig.EMERGENCY_EXIT_COOLDOWN_MS)
         assertEquals(1_500L, SystemDConfig.PROOF_VERIFIED_BANNER_MS)
-        assertEquals(SystemDConfig.isDemoBuildEnabled, SystemDConfig.effectiveDemoMode(true))
+        assertFalse(SystemDConfig.isDemoBuildEnabled)
+        assertFalse(SystemDConfig.effectiveDemoMode(true))
         assertFalse(SystemDConfig.effectiveDemoMode(false))
     }
 }

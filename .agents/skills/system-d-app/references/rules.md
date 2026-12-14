@@ -79,12 +79,7 @@ Phone dialer, emergency calls, Android Settings, default SMS app, launcher, keyb
 - While the phone stays on, check timers against `SystemClock.elapsedRealtime()` so changing the clock does not end a session.
 
 ## Demo mode
-Debug builds only (not available in the final signed release APK). Tap the version number 5 times. Show a DEMO label on screen.
-- Demo mode keeps its own separate usage, overtime, and SMS cooldown counters, reset each time Demo mode is turned on.
-- 25 min preset: 15 s. 45, 60 and 90 min presets: 60 s.
-- Early proof unlock: after 5 s (longer presets only). Demo this on the 45 min preset.
-- Daily limit: 20 s. Overtime warning: at 8 s (5 s full-screen warning, then red pill). SMS: at 20 s, then pill reads `OVER LIMIT · CLOSE APP`.
-- Send demo SMS only to a separate typed demo phone number (never the real parent number).
+Removed from user-facing builds per user decision so timers, daily limits, overtime, and parent alerts always run on standard real-world timings.
 
 ## Distribution note
 APK through GitHub Releases. Android developer verification is due to reach India in 2027 (no exact date seen), so check the current rules before release.

@@ -179,14 +179,6 @@ fun RulesScreen(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
-                        if (isDemoMode && uiState.dailyLimitMinutes > 0) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Demo mode: daily limit triggers at 20s.",
-                                color = LockInColors.Muted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
                     }
                     MatteSecondaryButton(
                         text = "SET LIMIT",

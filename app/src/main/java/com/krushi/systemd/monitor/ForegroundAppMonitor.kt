@@ -29,8 +29,9 @@ class ForegroundAppMonitor(
     private val packageManager = appContext.packageManager
     private val tracker = ForegroundEventTracker()
 
-    private val metadataCache = ConcurrentHashMap<String, AppPackageMetadata>()
+    private var metadataCache = ConcurrentHashMap<String, AppPackageMetadata>()
     private var cachedAlwaysAllowed: Set<String> = emptySet()
+    private var cachedProofTemporary: Set<String> = emptySet()
     private var lastAllowlistRefreshMs: Long = 0L
     private var lastQueryEndEpochMs: Long = 0L
 
@@ -39,14 +40,20 @@ class ForegroundAppMonitor(
         lastQueryEndEpochMs = 0L
         metadataCache.clear()
         lastAllowlistRefreshMs = 0L
+        cachedProofTemporary = emptySet()
     }
 
-    fun alwaysAllowedPackages(nowEpochMs: Long): Set<String> {
+    fun alwaysAllowedPackages(nowEpochMs: Long, includeProofUploadApps: Boolean = false): Set<String> {
         if (cachedAlwaysAllowed.isEmpty() || nowEpochMs - lastAllowlistRefreshMs >= ALLOWLIST_REFRESH_MS) {
             cachedAlwaysAllowed = AlwaysAllowedApps.resolvePermanent(appContext)
+            cachedProofTemporary = AlwaysAllowedApps.resolveProofUploadTemporary(appContext)
             lastAllowlistRefreshMs = nowEpochMs
         }
-        return cachedAlwaysAllowed
+        return if (includeProofUploadApps) {
+            cachedAlwaysAllowed + cachedProofTemporary
+        } else {
+            cachedAlwaysAllowed
+        }
     }
 
     fun resolvePackageMetadata(packageName: String): AppPackageMetadata {

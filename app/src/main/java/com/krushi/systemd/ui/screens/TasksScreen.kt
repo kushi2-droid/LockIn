@@ -1,5 +1,6 @@
 package com.krushi.systemd.ui.screens
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import com.krushi.systemd.data.local.entity.TaskEntity
 import com.krushi.systemd.ui.components.MatteCard
 import com.krushi.systemd.ui.components.MatteCheckBox
 import com.krushi.systemd.ui.components.MatteDivider
+import com.krushi.systemd.ui.components.MattePrimaryButton
 import com.krushi.systemd.ui.components.MatteScreenHeader
 import com.krushi.systemd.ui.components.MatteSecondaryButton
 import com.krushi.systemd.ui.components.MatteSegmentedToggle
@@ -44,6 +46,7 @@ import com.krushi.systemd.ui.state.TaskListTab
 import com.krushi.systemd.ui.state.TasksUiState
 import com.krushi.systemd.ui.theme.LockInColors
 import com.krushi.systemd.ui.theme.LockInDimens
+import java.util.Date
 
 @Composable
 fun TasksScreen(
@@ -61,6 +64,7 @@ fun TasksScreen(
     onSaveEdit: () -> Unit,
     onCancelEdit: () -> Unit,
     onDeleteTask: (Long) -> Unit,
+    onSubmitNewProof: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -194,12 +198,65 @@ fun TasksScreen(
                     color = LockInColors.Ink,
                     style = MaterialTheme.typography.titleMedium
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "No verified proofs yet. Live photo and PDF study verification will be added in Stage 6.",
-                    color = LockInColors.Muted,
-                    style = MaterialTheme.typography.bodySmall
+                Spacer(modifier = Modifier.height(10.dp))
+                MattePrimaryButton(
+                    text = "SUBMIT NEW PROOF",
+                    onClick = onSubmitNewProof
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+                if (uiState.proofRecords.isEmpty()) {
+                    Text(
+                        text = "No verified proofs yet. Submit a live photo or PDF of your notes.",
+                        color = LockInColors.Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        uiState.proofRecords.forEachIndexed { index, record ->
+                            if (index > 0) {
+                                MatteDivider()
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(LockInDimens.StatusDotSize)
+                                            .clip(CircleShape)
+                                            .background(LockInColors.Green)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Verified",
+                                        color = LockInColors.Ink,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = record.taskTitle,
+                                        color = LockInColors.Ink,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = formatProofTime(record.verifiedAtEpochMs),
+                                    color = LockInColors.Muted,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -336,3 +393,8 @@ private fun SessionToggleChip(
         )
     }
 }
+
+private fun formatProofTime(epochMs: Long): String =
+    runCatching {
+        DateFormat.format("MMM d, HH:mm", Date(epochMs)).toString()
+    }.getOrDefault("Verified")

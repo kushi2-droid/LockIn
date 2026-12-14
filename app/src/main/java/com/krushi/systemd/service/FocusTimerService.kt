@@ -146,6 +146,18 @@ class FocusTimerService : LifecycleService() {
                 wakeSignal.trySend(Unit)
             }
         }
+
+        lifecycleScope.launch {
+            app.isProofCaptureInProgress.collectLatest {
+                wakeSignal.trySend(Unit)
+            }
+        }
+
+        lifecycleScope.launch {
+            app.proofVerifiedUntilElapsedMs.collectLatest {
+                wakeSignal.trySend(Unit)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -176,6 +188,9 @@ class FocusTimerService : LifecycleService() {
                 val effectiveDemo = SystemDConfig.effectiveDemoMode(settings.demoMode)
                 val dailyLimitActive = settings.dailyLimitMinutes > 0
                 isDailyLimitMonitorActive = dailyLimitActive
+                val nowElapsedLoop = app.deviceClock.nowElapsedMs()
+                val proofBannerRemainingMs =
+                    (app.proofVerifiedUntilElapsedMs.value - nowElapsedLoop).coerceAtLeast(0L)
 
                 if (eval is FocusEvaluation.Completed) {
                     pillController.hide()
@@ -186,7 +201,7 @@ class FocusTimerService : LifecycleService() {
                         completed = eval,
                         sourceTag = "FocusTimerService"
                     )
-                    if (!dailyLimitActive) {
+                    if (!dailyLimitActive && proofBannerRemainingMs <= 0L) {
                         app.repository.flushPendingOvertime()
                         stopServiceCleanly()
                         break
@@ -200,7 +215,7 @@ class FocusTimerService : LifecycleService() {
                         lastScheduledTransitionElapsedMs = 0L
                         FocusAlarmScheduler.cancelTransitionWakeup(this@FocusTimerService)
                     }
-                    if (!dailyLimitActive) {
+                    if (!dailyLimitActive && proofBannerRemainingMs <= 0L) {
                         app.repository.flushPendingOvertime()
                         pillController.hide()
                         lockOverlayController.hide()
@@ -274,7 +289,10 @@ class FocusTimerService : LifecycleService() {
                     app.repository.evaluateForegroundAndRecordUsage(
                         foregroundPackage = fgPkg,
                         foregroundHasLauncherIcon = fgMeta?.hasLauncherIcon ?: false,
-                        alwaysAllowedPackages = foregroundMonitor.alwaysAllowedPackages(nowMs),
+                        alwaysAllowedPackages = foregroundMonitor.alwaysAllowedPackages(
+                            nowEpochMs = nowMs,
+                            includeProofUploadApps = app.isProofCaptureInProgress.value
+                        ),
                         attributionDeltasMs = pollResult.attributionDeltasMs
                     )
                 } else {
@@ -346,10 +364,13 @@ class FocusTimerService : LifecycleService() {
                             overtimeFlashCompleted = false
                             isEmergencyExitHolding = false
                             clearOverlayIfActive()
-                            if (snapshot != null && !lockInOnTop) {
-                                pillController.showOrUpdate(snapshot)
-                            } else {
-                                pillController.hide()
+                            val remainingVerified =
+                                (app.proofVerifiedUntilElapsedMs.value - app.deviceClock.nowElapsedMs()).coerceAtLeast(0L)
+                            when {
+                                lockInOnTop -> pillController.hide()
+                                remainingVerified > 0L -> pillController.showVerified()
+                                snapshot != null -> pillController.showOrUpdate(snapshot)
+                                else -> pillController.hide()
                             }
                         } else if (lockInOnTop) {
                             overtimeFlashStartElapsedMs = 0L
@@ -420,10 +441,13 @@ class FocusTimerService : LifecycleService() {
                         clearOverlayIfActive()
                         val lockInOnTop = app.isAppInForeground.value ||
                             pollResult?.currentPackage == packageName
-                        if (snapshot != null && !lockInOnTop) {
-                            pillController.showOrUpdate(snapshot)
-                        } else {
-                            pillController.hide()
+                        val remainingVerified =
+                            (app.proofVerifiedUntilElapsedMs.value - app.deviceClock.nowElapsedMs()).coerceAtLeast(0L)
+                        when {
+                            lockInOnTop -> pillController.hide()
+                            remainingVerified > 0L -> pillController.showVerified()
+                            snapshot != null -> pillController.showOrUpdate(snapshot)
+                            else -> pillController.hide()
                         }
                     }
                 }
@@ -433,7 +457,10 @@ class FocusTimerService : LifecycleService() {
                 val hasUsagePermission = PermissionChecker.hasUsageStatsPermission(this@FocusTimerService)
                 val shouldPollFast = hasUsagePermission &&
                     (dailyLimitActive || (snapshot != null && !snapshot.isOnBreak))
+                val proofVerifiedLeftMs =
+                    (app.proofVerifiedUntilElapsedMs.value - app.deviceClock.nowElapsedMs()).coerceAtLeast(0L)
                 val waitMs = when {
+                    proofVerifiedLeftMs > 0L -> proofVerifiedLeftMs.coerceAtMost(SystemDConfig.MONITOR_POLL_INTERVAL_MS)
                     shouldPollFast -> SystemDConfig.MONITOR_POLL_INTERVAL_MS
                     snapshot != null && !snapshot.isPaused -> {
                         val remaining = snapshot.displayRemainingMs.coerceAtLeast(1L)

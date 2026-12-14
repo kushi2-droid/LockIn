@@ -45,6 +45,10 @@ class FloatingPillController(private val context: Context) {
         showContent(FloatingPillContent.Warning(warningState))
     }
 
+    fun showVerified() {
+        showContent(FloatingPillContent.Verified)
+    }
+
     private fun showContent(content: FloatingPillContent) {
         if (!Settings.canDrawOverlays(appContext) || windowManager == null) {
             hide()
@@ -123,7 +127,8 @@ class FloatingPillController(private val context: Context) {
                             content = content,
                             onTap = {
                                 when (content) {
-                                    is FloatingPillContent.Focus -> reopenApp()
+                                    is FloatingPillContent.Focus,
+                                    FloatingPillContent.Verified -> reopenApp()
                                     is FloatingPillContent.Warning -> goHome()
                                 }
                             },
@@ -209,6 +214,7 @@ class FloatingPillController(private val context: Context) {
 
     private fun pillWidthPx(content: FloatingPillContent): Int {
         val dp = when (content) {
+            FloatingPillContent.Verified -> LockInDimens.PillWidthVerified.value
             is FloatingPillContent.Warning -> LockInDimens.PillWidthWarning.value
             is FloatingPillContent.Focus -> {
                 if (content.snapshot.isOnBreak || content.snapshot.isPaused) {

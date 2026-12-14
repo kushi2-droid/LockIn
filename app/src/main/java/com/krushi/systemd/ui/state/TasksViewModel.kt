@@ -3,6 +3,7 @@ package com.krushi.systemd.ui.state
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.krushi.systemd.data.local.entity.ProofRecordEntity
 import com.krushi.systemd.data.local.entity.TaskCounts
 import com.krushi.systemd.data.local.entity.TaskEntity
 import com.krushi.systemd.data.local.entity.TaskLogic
@@ -29,7 +30,8 @@ data class TasksUiState(
     val sessionCounts: TaskCounts = TaskCounts(0, 0),
     val draftTitle: String = "",
     val editingTask: TaskEntity? = null,
-    val editDraftTitle: String = ""
+    val editDraftTitle: String = "",
+    val proofRecords: List<ProofRecordEntity> = emptyList()
 ) {
     val visibleTasks: List<TaskEntity>
         get() = if (activeTab == TaskListTab.TODAY) todayTasks else sessionTasks
@@ -58,8 +60,17 @@ class TasksViewModel(
         activeTabFlow,
         draftTitleFlow,
         editingTaskFlow,
-        editDraftTitleFlow
-    ) { todayTasks, tab, draft, editingTask, editDraft ->
+        editDraftTitleFlow,
+        repository.observeProofRecords()
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val todayTasks = values[0] as List<TaskEntity>
+        val tab = values[1] as TaskListTab
+        val draft = values[2] as String
+        val editingTask = values[3] as TaskEntity?
+        val editDraft = values[4] as String
+        @Suppress("UNCHECKED_CAST")
+        val proofs = values[5] as List<ProofRecordEntity>
         val sessionTasks = TaskLogic.filterSessionTasks(todayTasks)
         TasksUiState(
             activeTab = tab,
@@ -69,7 +80,8 @@ class TasksViewModel(
             sessionCounts = TaskLogic.countDone(sessionTasks),
             draftTitle = draft,
             editingTask = editingTask,
-            editDraftTitle = editDraft
+            editDraftTitle = editDraft,
+            proofRecords = proofs
         )
     }.stateIn(
         scope = viewModelScope,

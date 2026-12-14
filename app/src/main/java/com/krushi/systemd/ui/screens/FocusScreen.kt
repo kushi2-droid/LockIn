@@ -64,10 +64,9 @@ fun FocusScreen(
     onUseBreak: () -> Unit,
     onEndBreakEarly: () -> Unit,
     onToggleTaskDone: (Long) -> Unit,
+    onOpenProofCapture: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var proofStageNote by remember { mutableStateOf<String?>(null) }
-
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -200,20 +199,8 @@ fun FocusScreen(
                     item(key = "proof_button") {
                         FocusProofActionButton(
                             proofState = snapshot.proofButtonState,
-                            onTapActive = {
-                                proofStageNote = "Proof capture and verification will be added in Stage 6."
-                            }
+                            onTapActive = onOpenProofCapture
                         )
-                        if (proofStageNote != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            MatteCard {
-                                Text(
-                                    text = proofStageNote.orEmpty(),
-                                    color = LockInColors.Muted,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -325,7 +312,7 @@ private fun RunningStatusCard(
         if (snapshot.isStrictMode && !snapshot.isOnBreak) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Strict mode: timer cannot be paused or turned off early (proof unlock arrives in Stage 6).",
+                text = "Strict mode: timer runs until 00:00 (longer sessions can end early after verified proof).",
                 color = LockInColors.Muted,
                 style = MaterialTheme.typography.bodySmall
             )

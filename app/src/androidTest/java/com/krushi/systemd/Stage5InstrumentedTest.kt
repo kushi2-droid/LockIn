@@ -66,7 +66,7 @@ class Stage5InstrumentedTest {
             put("id", 1)
             put("ruleMode", "BLACKLIST")
             put("dailyLimitMinutes", 30)
-            put("demoMode", 0)
+            put("demoMode", 1)
             put("studentName", "Krushi")
             put("parentPhone", "+910000000001")
             put("parentAlertsEnabled", 1)
@@ -115,19 +115,16 @@ class Stage5InstrumentedTest {
 
         try {
             runBlocking {
-                val settings = migrated.ruleDao().getSettings()!!
+                val repo = LockInRepository(migrated, Stage5Clock()) { "2026-12-13" }
+                repo.ensureDefaults()
+                val settings = repo.getSettings()
                 assertEquals("Krushi", settings.studentName)
                 assertEquals("+910000000001", settings.parentPhone)
-                assertEquals("", settings.demoPhone)
+                assertFalse(settings.demoMode)
                 assertEquals("", settings.lastSmsStatus)
-                assertEquals("", settings.demoLastSmsStatus)
 
                 val timer = migrated.stateDao().getTimerState()!!
                 assertEquals(12345L, timer.lastSmsEpochMs)
-                assertEquals(0L, timer.demoUsedBlockedMs)
-                assertEquals(0L, timer.demoOvertimeMs)
-                assertFalse(timer.demoUnlockedAnyway)
-                assertFalse(timer.demoSmsSent)
             }
         } finally {
             migrated.close()
@@ -136,7 +133,7 @@ class Stage5InstrumentedTest {
     }
 
     @Test
-    fun demoModeIsolatesCountersAndSmsStatusAndResetsOnEnable() = runBlocking {
+    fun overtimeLocksAtTenMinutesAndMarksSmsSentOnlyWhenConfirmed() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, LockInDatabase::class.java)
             .allowMainThreadQueries()
@@ -151,75 +148,60 @@ class Stage5InstrumentedTest {
             repo.saveParentAlertSettings(
                 studentName = "Student",
                 parentPhone = "+910000000010",
-                demoPhone = "+910000000020",
+                demoPhone = "",
                 parentAlertsEnabled = true,
                 parentSmsSubscriptionId = 1
             )
 
-            // Real mode accumulates 12s usage first
-            repo.evaluateForegroundAndRecordUsage(
-                foregroundPackage = "com.instagram.android",
-                foregroundHasLauncherIcon = true,
-                alwaysAllowedPackages = emptySet(),
-                attributionDeltasMs = mapOf("com.instagram.android" to 12_000L)
-            )
-            assertEquals(12_000L, repo.observeDailyUsage("2026-12-13").first().usedBlockedMs)
-
-            // Turn Demo mode ON -> starts clean at 0 without changing real usage
+            // Demo toggle requests are ignored cleanly
             repo.setDemoMode(true)
-            assertEquals(0L, repo.observeDailyUsage("2026-12-13").first().usedBlockedMs)
+            assertFalse(repo.getSettings().demoMode)
 
-            // Reach 20s Demo limit, unlock anyway, count 20s Demo overtime, send & confirm Demo SMS
+            // Exhaust 30m limit, unlock anyway, reach 8m overtime warning
             repo.evaluateForegroundAndRecordUsage(
                 foregroundPackage = "com.instagram.android",
                 foregroundHasLauncherIcon = true,
                 alwaysAllowedPackages = emptySet(),
-                attributionDeltasMs = mapOf("com.instagram.android" to SystemDConfig.DEMO_DAILY_LIMIT_MS)
+                attributionDeltasMs = mapOf("com.instagram.android" to 30 * 60_000L)
             )
             repo.unlockDailyLimitAnyway()
-            val overtimeDecision = repo.evaluateForegroundAndRecordUsage(
+
+            val warnDecision = repo.evaluateForegroundAndRecordUsage(
                 foregroundPackage = "com.instagram.android",
                 foregroundHasLauncherIcon = true,
                 alwaysAllowedPackages = emptySet(),
-                attributionDeltasMs = mapOf("com.instagram.android" to SystemDConfig.DEMO_PARENT_SMS_TRIGGER_MS)
+                attributionDeltasMs = mapOf("com.instagram.android" to SystemDConfig.OVERTIME_WARNING_MS)
+            ) as MonitorDecision.AllowOvertimeUnlocked
+            assertTrue(warnDecision.warningState.isOvertimeWarningActive)
+            assertTrue(warnDecision.warningState.showSmsCountdown)
+
+            // Reach 10m overtime -> hard lock + SMS eligible, not marked sent until confirmed
+            val lockDecision = repo.evaluateForegroundAndRecordUsage(
+                foregroundPackage = "com.instagram.android",
+                foregroundHasLauncherIcon = true,
+                alwaysAllowedPackages = emptySet(),
+                attributionDeltasMs = mapOf("com.instagram.android" to 2 * 60_000L)
             ) as MonitorDecision.ShowLimitReached
-            assertFalse(overtimeDecision.allowUnlockAnyway)
-            assertTrue(overtimeDecision.shouldAttemptSms)
+            assertFalse(lockDecision.allowUnlockAnyway)
+            assertTrue(lockDecision.shouldAttemptSms)
 
             val req = repo.tryAcquireSmsDispatch()
             assertNotNull(req)
-            assertEquals("+910000000020", req!!.phoneNumber)
-            assertTrue(req.isDemo)
+            assertEquals("+910000000010", req!!.phoneNumber)
+            assertFalse(req.isDemo)
             assertFalse(repo.observeDailyUsage("2026-12-13").first().smsSent)
 
-            repo.recordSmsSendConfirmed(isDemo = true, confirmedEpochMs = clock.epochMs)
+            repo.recordSmsSendConfirmed(isDemo = false, confirmedEpochMs = clock.epochMs)
             assertTrue(repo.observeDailyUsage("2026-12-13").first().smsSent)
-            assertEquals(OvertimeLogic.SMS_STATUS_SENT, repo.getSettings().demoLastSmsStatus)
-
-            // Switching Demo OFF leaves real counters & real SMS cooldown completely clean
-            repo.setDemoMode(false)
-            val realUsage = repo.observeDailyUsage("2026-12-13").first()
-            assertEquals(12_000L, realUsage.usedBlockedMs)
-            assertEquals(0L, realUsage.overtimeMs)
-            assertFalse(realUsage.unlockedAnyway)
-            assertFalse(realUsage.smsSent)
-            assertEquals(0L, repo.getTimerState().lastSmsEpochMs)
-
-            // Turning Demo ON again resets every Demo counter and Demo SMS status
-            repo.setDemoMode(true)
-            val resetDemoUsage = repo.observeDailyUsage("2026-12-13").first()
-            assertEquals(0L, resetDemoUsage.usedBlockedMs)
-            assertEquals(0L, resetDemoUsage.overtimeMs)
-            assertFalse(resetDemoUsage.unlockedAnyway)
-            assertFalse(resetDemoUsage.smsSent)
-            assertEquals(OvertimeLogic.SMS_STATUS_NONE, repo.getSettings().demoLastSmsStatus)
+            assertEquals(OvertimeLogic.SMS_STATUS_SENT, repo.getSettings().lastSmsStatus)
+            assertNull(repo.tryAcquireSmsDispatch())
         } finally {
             db.close()
         }
     }
 
     @Test
-    fun failedSmsDoesNotStartCooldownAndDemoRefusesParentNumber() = runBlocking {
+    fun failedSmsDoesNotStartCooldownAndFocusSessionFreezesParentSettings() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, LockInDatabase::class.java)
             .allowMainThreadQueries()
@@ -231,13 +213,10 @@ class Stage5InstrumentedTest {
             repo.ensureDefaults()
             repo.setDailyLimitMinutes(30)
             repo.setAppBlocked("com.instagram.android", "Instagram", true, emptySet())
-            repo.setDemoMode(true)
-
-            // Matching parent & demo numbers must block Demo dispatch
             repo.saveParentAlertSettings(
                 studentName = "Student",
-                parentPhone = "+91 98765 00001",
-                demoPhone = "9876500001",
+                parentPhone = "+910000000011",
+                demoPhone = "",
                 parentAlertsEnabled = true,
                 parentSmsSubscriptionId = 1
             )
@@ -245,40 +224,28 @@ class Stage5InstrumentedTest {
                 foregroundPackage = "com.instagram.android",
                 foregroundHasLauncherIcon = true,
                 alwaysAllowedPackages = emptySet(),
-                attributionDeltasMs = mapOf("com.instagram.android" to SystemDConfig.DEMO_DAILY_LIMIT_MS)
+                attributionDeltasMs = mapOf("com.instagram.android" to 30 * 60_000L)
             )
             repo.unlockDailyLimitAnyway()
             repo.evaluateForegroundAndRecordUsage(
                 foregroundPackage = "com.instagram.android",
                 foregroundHasLauncherIcon = true,
                 alwaysAllowedPackages = emptySet(),
-                attributionDeltasMs = mapOf("com.instagram.android" to SystemDConfig.DEMO_PARENT_SMS_TRIGGER_MS)
+                attributionDeltasMs = mapOf("com.instagram.android" to SystemDConfig.PARENT_SMS_TRIGGER_MS)
             )
-            assertNull(repo.tryAcquireSmsDispatch())
 
-            // Update to distinct demo number and simulate failed carrier delivery
-            repo.saveParentAlertSettings(
-                studentName = "Student",
-                parentPhone = "+91 98765 00001",
-                demoPhone = "+91 98765 00002",
-                parentAlertsEnabled = true,
-                parentSmsSubscriptionId = 1
-            )
             val dispatch = repo.tryAcquireSmsDispatch()
             assertNotNull(dispatch)
-            assertEquals("+91 98765 00002", dispatch!!.phoneNumber)
-
-            repo.recordSmsSendFailed(isDemo = true, reason = "Radio off", atEpochMs = clock.epochMs)
+            repo.recordSmsSendFailed(isDemo = false, reason = "Radio off", atEpochMs = clock.epochMs)
             assertFalse(repo.observeDailyUsage("2026-12-13").first().smsSent)
-            assertEquals(OvertimeLogic.SMS_STATUS_FAILED, repo.getSettings().demoLastSmsStatus)
-            assertEquals("Radio off", repo.getSettings().demoLastSmsStatusDetail)
-            assertEquals(0L, repo.getTimerState().demoLastSmsEpochMs)
+            assertEquals(OvertimeLogic.SMS_STATUS_FAILED, repo.getSettings().lastSmsStatus)
+            assertEquals("Radio off", repo.getSettings().lastSmsStatusDetail)
+            assertEquals(0L, repo.getTimerState().lastSmsEpochMs)
 
-            // Focus session freezes parent alert edits
             repo.startFocusSession(25, 0, 0, null, null)
             assertEquals(
                 RuleUpdateOutcome.BLOCKED_BY_SESSION,
-                repo.saveParentAlertSettings("Other", "123", "456", false, -1)
+                repo.saveParentAlertSettings("Other", "123", "", false, -1)
             )
         } finally {
             db.close()

@@ -33,6 +33,12 @@ interface StateDao {
     @Query("SELECT * FROM proof_records ORDER BY verifiedAtEpochMs DESC")
     fun observeProofRecords(): Flow<List<ProofRecordEntity>>
 
+    @Query("SELECT sha256 FROM proof_records")
+    suspend fun getAllProofSha256s(): List<String>
+
+    @Query("SELECT perceptualHash FROM proof_records WHERE perceptualHash IS NOT NULL")
+    suspend fun getAllPhotoPerceptualHashes(): List<Long>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProofRecord(record: ProofRecordEntity): Long
 

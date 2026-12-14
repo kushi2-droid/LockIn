@@ -7,6 +7,7 @@ import com.krushi.systemd.data.local.entity.AppRuleEntity
 import com.krushi.systemd.data.local.entity.AppSettingsEntity
 import com.krushi.systemd.data.local.entity.DailyUsageEntity
 import com.krushi.systemd.data.local.entity.FocusSessionLogEntity
+import com.krushi.systemd.data.local.entity.ProofRecordEntity
 import com.krushi.systemd.data.local.entity.TaskEntity
 import com.krushi.systemd.data.local.entity.TimerStateEntity
 import com.krushi.systemd.data.model.DailyLimitLogic
@@ -17,11 +18,14 @@ import com.krushi.systemd.data.model.RuleEngine
 import com.krushi.systemd.data.model.RuleMode
 import com.krushi.systemd.data.model.RuleUpdateOutcome
 import com.krushi.systemd.data.model.SmsRecipientResult
+import com.krushi.systemd.proof.ExistingProofFingerprints
+import com.krushi.systemd.proof.ProofVerificationResult
 import com.krushi.systemd.timer.DeviceClock
 import com.krushi.systemd.timer.EmergencyExitMath
 import com.krushi.systemd.timer.EmergencyExitStatus
 import com.krushi.systemd.timer.FocusEvaluation
 import com.krushi.systemd.timer.FocusSessionMath
+import com.krushi.systemd.timer.ProofButtonState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -44,6 +48,12 @@ data class SmsDispatchRequest(
     val message: String,
     val preferredSubscriptionId: Int,
     val isDemo: Boolean
+)
+
+data class ProofSubmissionOutcome(
+    val endedSessionEarly: Boolean,
+    val verifiedAtEpochMs: Long,
+    val recordId: Long
 )
 
 class LockInRepository(
@@ -96,6 +106,80 @@ class LockInRepository(
 
     fun observeLatestSessionLog(): Flow<FocusSessionLogEntity?> =
         stateDao.observeSessionLogs().map { it.firstOrNull() }
+
+    fun observeProofRecords(): Flow<List<ProofRecordEntity>> =
+        stateDao.observeProofRecords()
+
+    suspend fun getExistingProofFingerprints(): ExistingProofFingerprints = withContext(Dispatchers.IO) {
+        ExistingProofFingerprints(
+            sha256Set = stateDao.getAllProofSha256s().toSet(),
+            photoHashes = stateDao.getAllPhotoPerceptualHashes()
+        )
+    }
+
+    suspend fun submitAcceptedProof(
+        accepted: ProofVerificationResult.Accepted
+    ): ProofSubmissionOutcome = withContext(Dispatchers.IO) {
+        timerMutex.withLock {
+            val nowEpoch = deviceClock.nowEpochMs()
+            val nowElapsed = deviceClock.nowElapsedMs()
+            val bootCount = deviceClock.bootCount()
+
+            val recordId = stateDao.insertProofRecord(
+                ProofRecordEntity(
+                    taskId = accepted.taskId,
+                    taskTitle = accepted.taskTitle,
+                    sha256 = accepted.sha256,
+                    perceptualHash = accepted.perceptualHash,
+                    sourceType = accepted.sourceType,
+                    verifiedAtEpochMs = nowEpoch
+                )
+            )
+
+            val currentTimer = stateDao.getTimerState() ?: TimerStateEntity()
+            val eval = FocusSessionMath.evaluate(
+                state = currentTimer,
+                nowEpochMs = nowEpoch,
+                nowElapsedMs = nowElapsed,
+                currentBootCount = bootCount
+            )
+            var endedEarly = false
+
+            if (eval is FocusEvaluation.Running) {
+                val snap = eval.snapshot
+                val activeState = eval.normalizedState ?: currentTimer
+                if (snap.isStrictMode && snap.proofButtonState is ProofButtonState.UploadReady) {
+                    val cleared = FocusSessionMath.clearSessionState(activeState).copy(
+                        lastCompletedScheduledEpochMs = nowEpoch,
+                        lastCompletedActualEpochMs = nowEpoch
+                    )
+                    stateDao.upsertTimerState(cleared)
+                    val logDate = Instant.ofEpochMilli(nowEpoch)
+                        .atZone(ZoneId.systemDefault())
+                        .toLocalDate()
+                        .toString()
+                    stateDao.insertSessionLog(
+                        FocusSessionLogEntity(
+                            date = logDate,
+                            startedAtEpochMs = activeState.sessionStartEpochMs,
+                            endedAtEpochMs = nowEpoch,
+                            focusedDurationMs = snap.focusedElapsedMs,
+                            completed = true,
+                            endedByProof = true,
+                            endedByEmergencyExit = false
+                        )
+                    )
+                    endedEarly = true
+                }
+            }
+
+            ProofSubmissionOutcome(
+                endedSessionEarly = endedEarly,
+                verifiedAtEpochMs = nowEpoch,
+                recordId = recordId
+            )
+        }
+    }
 
     suspend fun getTimerState(): TimerStateEntity = withContext(Dispatchers.IO) {
         stateDao.getTimerState() ?: TimerStateEntity()

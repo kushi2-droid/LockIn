@@ -156,6 +156,14 @@ val LockInWarningPillTextStyle = TextStyle(
     fontFeatureSettings = "tnum"
 )
 
+val LockInVerifiedPillTextStyle = TextStyle(
+    fontFamily = LockInSansFontFamily,
+    fontWeight = FontWeight.Bold,
+    fontSize = 19.sp,
+    lineHeight = 22.sp,
+    letterSpacing = 0.sp
+)
+
 val LockInTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = LockInFontFamily,

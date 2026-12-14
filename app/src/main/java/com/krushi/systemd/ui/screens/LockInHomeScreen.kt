@@ -89,6 +89,7 @@ fun LockInHomeScreen(
     onToggleAppBlocked: (AppRuleRowUi, Boolean) -> Unit,
     onRulesSearchChange: (String) -> Unit,
     onSaveParentAlertSettings: (String, String, String, Boolean, Int) -> Unit,
+    onOpenProofCapture: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showParentAlert by rememberSaveable { mutableStateOf(false) }
@@ -151,7 +152,8 @@ fun LockInHomeScreen(
                         onResumeFocus = onResumeFocus,
                         onUseBreak = onUseBreak,
                         onEndBreakEarly = onEndBreakEarly,
-                        onToggleTaskDone = onToggleTaskDone
+                        onToggleTaskDone = onToggleTaskDone,
+                        onOpenProofCapture = onOpenProofCapture
                     )
                 }
 
@@ -170,7 +172,8 @@ fun LockInHomeScreen(
                         onEditDraftChange = onTaskEditDraftChange,
                         onSaveEdit = onSaveTaskEdit,
                         onCancelEdit = onCancelTaskEdit,
-                        onDeleteTask = onDeleteTask
+                        onDeleteTask = onDeleteTask,
+                        onSubmitNewProof = onOpenProofCapture
                     )
                 }
 

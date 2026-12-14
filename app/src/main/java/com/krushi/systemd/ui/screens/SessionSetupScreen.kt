@@ -114,15 +114,6 @@ fun SessionSetupScreen(
                         selected = draft.presetMinutes,
                         onSelect = onSelectPreset
                     )
-                    if (uiState.demoMode) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val demoSeconds = SystemDConfig.sessionDurationMs(draft.presetMinutes, demoMode = true) / 1_000L
-                        Text(
-                            text = "Demo mode active: ${draft.presetMinutes}m runs for ${demoSeconds}s.",
-                            color = LockInColors.Muted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
                 }
             }
 
@@ -170,20 +161,6 @@ fun SessionSetupScreen(
                                     onClick = { onAdjustBreakMinutes(1) }
                                 )
                             }
-                        }
-                        if (uiState.demoMode) {
-                            val demoBreakSec = SystemDConfig.breakDurationMs(
-                                presetMinutes = draft.presetMinutes,
-                                breakCount = draft.breakCount,
-                                breakMinutesEach = draft.breakMinutesEach,
-                                demoMode = true
-                            ) / 1_000L
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Demo mode: each break runs for ${demoBreakSec}s.",
-                                color = LockInColors.Muted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
                         }
                     }
                 }
@@ -479,7 +456,7 @@ private fun SessionModeChoiceDialog(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Cannot pause or turn off early. Runs until 00:00 (only accepted proof ends early in Stage 6).",
+                        text = "Cannot pause or turn off early. Runs until 00:00 (only accepted proof ends longer sessions early).",
                         color = LockInColors.Muted,
                         style = MaterialTheme.typography.bodySmall
                     )

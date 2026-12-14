@@ -126,8 +126,9 @@ class LockOverlayController(
                                 snapshot = current.snapshot,
                                 activeTaskTitle = current.activeTaskTitle,
                                 emergencyStatus = current.emergencyStatus,
-                                onReturnToFocus = { openLockIn() },
+                                onReturnToFocus = { openLockIn(openProofCapture = false) },
                                 onUseBreak = onUseBreak,
+                                onProofAction = { openLockIn(openProofCapture = true) },
                                 onEmergencyExit = onEmergencyExit
                             )
                         }
@@ -194,7 +195,7 @@ class LockOverlayController(
         }
     }
 
-    fun openLockIn() {
+    fun openLockIn(openProofCapture: Boolean = false) {
         hide()
         val intent = Intent(appContext, MainActivity::class.java).apply {
             addFlags(
@@ -202,6 +203,9 @@ class LockOverlayController(
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
             )
+            if (openProofCapture) {
+                putExtra(MainActivity.EXTRA_OPEN_PROOF_CAPTURE, true)
+            }
         }
         runCatching { appContext.startActivity(intent) }
     }
