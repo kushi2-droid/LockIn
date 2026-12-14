@@ -8,6 +8,7 @@ import com.krushi.systemd.data.local.entity.AppRuleEntity
 import com.krushi.systemd.data.local.entity.AppSettingsEntity
 import com.krushi.systemd.data.local.entity.DailyUsageEntity
 import com.krushi.systemd.data.local.entity.FocusSessionLogEntity
+import com.krushi.systemd.data.local.entity.ParentAlertLogEntity
 import com.krushi.systemd.data.local.entity.ProofRecordEntity
 import com.krushi.systemd.data.local.entity.TaskEntity
 import com.krushi.systemd.data.local.entity.TimerStateEntity
@@ -894,6 +895,15 @@ class LockInRepository(
                         atEpochMs = confirmedEpochMs
                     )
                 )
+                if (!isDemo) {
+                    stateDao.insertParentAlertLog(
+                        ParentAlertLogEntity(
+                            date = todayDate(),
+                            smsKind = smsKind,
+                            sentAtEpochMs = confirmedEpochMs
+                        )
+                    )
+                }
             }
         }
     }
@@ -1208,4 +1218,40 @@ class LockInRepository(
 
     private suspend fun isSessionLocked(): Boolean =
         stateDao.getTimerState()?.isSessionActive == true
+
+    fun observeWeeklyStatsSummary(
+        startDate: String,
+        startEpochMs: Long
+    ): Flow<WeeklyStatsSummary> = combine<Any, WeeklyStatsSummary>(
+        stateDao.observeFocusDurationSince(startDate),
+        stateDao.observeCompletedSessionCountSince(startDate),
+        taskDao.observeTasksDoneSince(startDate),
+        taskDao.observeOpenPendingTaskCount(),
+        stateDao.observeProofCountSince(startEpochMs),
+        stateDao.observeParentAlertCountSince(startDate)
+    ) { values ->
+        val focusMs = values[0] as Long
+        val completedSessions = values[1] as Int
+        val tasksDone = values[2] as Int
+        val openPending = values[3] as Int
+        val proofsAccepted = values[4] as Int
+        val parentAlertsSent = values[5] as Int
+        WeeklyStatsSummary(
+            focusTimeMs = focusMs,
+            completedSessions = completedSessions,
+            tasksDone = tasksDone,
+            tasksTotal = tasksDone + openPending,
+            proofsAccepted = proofsAccepted,
+            parentAlertsSent = parentAlertsSent
+        )
+    }
 }
+
+data class WeeklyStatsSummary(
+    val focusTimeMs: Long = 0L,
+    val completedSessions: Int = 0,
+    val tasksDone: Int = 0,
+    val tasksTotal: Int = 0,
+    val proofsAccepted: Int = 0,
+    val parentAlertsSent: Int = 0
+)

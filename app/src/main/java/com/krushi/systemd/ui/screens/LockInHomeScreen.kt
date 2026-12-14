@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,11 +28,10 @@ import com.krushi.systemd.apps.InstalledAppInfo
 import com.krushi.systemd.data.local.entity.TaskEntity
 import com.krushi.systemd.data.model.RuleMode
 import com.krushi.systemd.permissions.PermissionChecklistState
-import com.krushi.systemd.ui.components.MatteCard
 import com.krushi.systemd.ui.components.MatteDivider
-import com.krushi.systemd.ui.components.MatteScreenHeader
 import com.krushi.systemd.ui.state.AppRuleRowUi
 import com.krushi.systemd.ui.state.FocusUiState
+import com.krushi.systemd.ui.state.RealityUiState
 import com.krushi.systemd.ui.state.RulesUiState
 import com.krushi.systemd.ui.state.TaskListTab
 import com.krushi.systemd.ui.state.TasksUiState
@@ -56,6 +53,7 @@ fun LockInHomeScreen(
     permissionState: PermissionChecklistState,
     focusState: FocusUiState,
     tasksState: TasksUiState,
+    realityState: RealityUiState,
     rulesState: RulesUiState,
     versionName: String,
     isDemoMode: Boolean,
@@ -92,6 +90,10 @@ fun LockInHomeScreen(
     onSaveParentAlertSettings: (String, String, String, Boolean, Int) -> Unit,
     onShareDebugLogs: () -> Unit,
     onDeleteDebugLogs: () -> Unit,
+    onRefreshReality: () -> Unit,
+    onExportReportPng: () -> Unit,
+    onExportReportPdf: () -> Unit,
+    onClearRealityExportMessage: () -> Unit,
     onOpenProofCapture: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -182,10 +184,15 @@ fun LockInHomeScreen(
                 }
 
                 HomeTab.REALITY -> {
-                    RealityPlaceholderContent(
+                    RealityScreen(
+                        uiState = realityState,
                         versionName = versionName,
                         isDemoMode = isDemoMode,
-                        onVersionTap = onVersionTap
+                        onVersionTap = onVersionTap,
+                        onOpenPermissions = onOpenPermissions,
+                        onExportPng = onExportReportPng,
+                        onExportPdf = onExportReportPdf,
+                        onClearExportMessage = onClearRealityExportMessage
                     )
                 }
 
@@ -224,7 +231,12 @@ fun LockInHomeScreen(
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = LockInDimens.MinTouchTarget)
-                            .clickable { selectedTab = tab },
+                            .clickable {
+                                if (tab == HomeTab.REALITY) {
+                                    onRefreshReality()
+                                }
+                                selectedTab = tab
+                            },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
@@ -251,41 +263,6 @@ fun LockInHomeScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun RealityPlaceholderContent(
-    versionName: String,
-    isDemoMode: Boolean,
-    onVersionTap: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = LockInDimens.ScreenPadding, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(LockInDimens.SectionGap)
-    ) {
-        MatteScreenHeader(
-            title = HomeTab.REALITY.screenHeading,
-            versionName = versionName,
-            isDemoMode = isDemoMode,
-            onVersionTap = onVersionTap
-        )
-
-        MatteCard {
-            Text(
-                text = "WAKING YEARS & REPORT",
-                color = LockInColors.Ink,
-                style = MaterialTheme.typography.titleLarge
-            )
-            Text(
-                text = "Waking-years projection, daily averages, and PNG/PDF report export will be built in Stage 7.",
-                color = LockInColors.Muted,
-                style = MaterialTheme.typography.bodyMedium
-            )
         }
     }
 }

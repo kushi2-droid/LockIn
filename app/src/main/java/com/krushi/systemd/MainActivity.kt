@@ -33,6 +33,7 @@ import com.krushi.systemd.ui.screens.LockInHomeScreen
 import com.krushi.systemd.ui.screens.PermissionChecklistScreen
 import com.krushi.systemd.ui.state.FocusViewModel
 import com.krushi.systemd.ui.state.ProofViewModel
+import com.krushi.systemd.ui.state.RealityViewModel
 import com.krushi.systemd.ui.state.RulesViewModel
 import com.krushi.systemd.ui.state.TasksViewModel
 import com.krushi.systemd.ui.theme.LockInColors
@@ -94,12 +95,16 @@ private fun LockInRoot(openProofEventSeq: Int) {
     val proofViewModel: ProofViewModel = viewModel(
         factory = ProofViewModel.Factory(app)
     )
+    val realityViewModel: RealityViewModel = viewModel(
+        factory = RealityViewModel.Factory(app, app.repository, app.installedAppsProvider)
+    )
 
     val settings by app.repository.observeSettings().collectAsStateWithLifecycle(
         initialValue = AppSettingsEntity()
     )
     val focusState by focusViewModel.uiState.collectAsStateWithLifecycle()
     val tasksState by tasksViewModel.uiState.collectAsStateWithLifecycle()
+    val realityState by realityViewModel.uiState.collectAsStateWithLifecycle()
     val rulesState by rulesViewModel.uiState.collectAsStateWithLifecycle()
     val proofState by proofViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -141,6 +146,7 @@ private fun LockInRoot(openProofEventSeq: Int) {
         focusViewModel.refreshOnResume()
         tasksViewModel.refreshDate()
         rulesViewModel.refreshInstalledApps()
+        realityViewModel.refresh()
         proofViewModel.refreshDate()
     }
 
@@ -172,6 +178,7 @@ private fun LockInRoot(openProofEventSeq: Int) {
                 permissionState = permissionState,
                 focusState = focusState,
                 tasksState = tasksState,
+                realityState = realityState,
                 rulesState = rulesState,
                 versionName = BuildConfig.VERSION_NAME,
                 isDemoMode = SystemDConfig.effectiveDemoMode(settings.demoMode),
@@ -211,6 +218,10 @@ private fun LockInRoot(openProofEventSeq: Int) {
                 onSaveParentAlertSettings = rulesViewModel::saveParentAlertSettings,
                 onShareDebugLogs = rulesViewModel::shareDebugLogs,
                 onDeleteDebugLogs = rulesViewModel::deleteDebugLogs,
+                onRefreshReality = realityViewModel::refresh,
+                onExportReportPng = realityViewModel::exportPng,
+                onExportReportPdf = realityViewModel::exportPdf,
+                onClearRealityExportMessage = realityViewModel::clearExportMessage,
                 onOpenProofCapture = proofViewModel::openProofCapture
             )
         }

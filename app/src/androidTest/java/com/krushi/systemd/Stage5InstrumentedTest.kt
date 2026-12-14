@@ -109,7 +109,8 @@ class Stage5InstrumentedTest {
                 LockInDatabase.MIGRATION_2_3,
                 LockInDatabase.MIGRATION_3_4,
                 LockInDatabase.MIGRATION_4_5,
-                LockInDatabase.MIGRATION_5_6
+                LockInDatabase.MIGRATION_5_6,
+                LockInDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()

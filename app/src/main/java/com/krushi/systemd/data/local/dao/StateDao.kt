@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.krushi.systemd.data.local.entity.DailyUsageEntity
 import com.krushi.systemd.data.local.entity.FocusSessionLogEntity
+import com.krushi.systemd.data.local.entity.ParentAlertLogEntity
 import com.krushi.systemd.data.local.entity.ProofRecordEntity
 import com.krushi.systemd.data.local.entity.TimerStateEntity
 import kotlinx.coroutines.flow.Flow
@@ -50,4 +51,19 @@ interface StateDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSessionLog(log: FocusSessionLogEntity): Long
+
+    @Query("SELECT COALESCE(SUM(focusedDurationMs), 0) FROM focus_session_logs WHERE date >= :startDate")
+    fun observeFocusDurationSince(startDate: String): Flow<Long>
+
+    @Query("SELECT COUNT(*) FROM focus_session_logs WHERE date >= :startDate AND completed = 1")
+    fun observeCompletedSessionCountSince(startDate: String): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM proof_records WHERE verifiedAtEpochMs >= :startEpochMs")
+    fun observeProofCountSince(startEpochMs: Long): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertParentAlertLog(log: ParentAlertLogEntity): Long
+
+    @Query("SELECT COUNT(*) FROM parent_alert_logs WHERE date >= :startDate")
+    fun observeParentAlertCountSince(startDate: String): Flow<Int>
 }

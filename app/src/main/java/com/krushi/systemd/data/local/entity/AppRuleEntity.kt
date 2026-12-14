@@ -133,3 +133,11 @@ data class FocusSessionLogEntity(
     val endedByProof: Boolean,
     val endedByEmergencyExit: Boolean
 )
+
+@Entity(tableName = "parent_alert_logs")
+data class ParentAlertLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val date: String,
+    val smsKind: String,
+    val sentAtEpochMs: Long
+)

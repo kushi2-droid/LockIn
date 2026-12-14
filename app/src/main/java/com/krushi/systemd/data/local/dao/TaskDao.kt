@@ -44,4 +44,10 @@ interface TaskDao {
 
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("SELECT COUNT(*) FROM tasks WHERE isDone = 1 AND completedDate IS NOT NULL AND completedDate >= :startDate")
+    fun observeTasksDoneSince(startDate: String): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM tasks WHERE isDone = 0")
+    fun observeOpenPendingTaskCount(): Flow<Int>
 }

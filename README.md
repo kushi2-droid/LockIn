@@ -27,7 +27,7 @@ LockIn is an offline Android screen-time reduction app built for students as a *
 - **Language & UI:** Kotlin, Jetpack Compose (`minSdk 29` / Android 10+, application ID `com.krushi.systemd`)
 - **Local Storage:** Room (SQLite)
 - **Background & Locking:** Foreground `Service` (`foregroundServiceType="specialUse"`), `UsageStatsManager.queryEvents()`, `WindowManager` `TYPE_APPLICATION_OVERLAY`
-- **Offline OCR & Export:** ML Kit Text Recognition (offline, Latin), Android `MediaStore` (PNG / PDF — Stage 7)
+- **Offline OCR & Export:** ML Kit Text Recognition (offline, Latin), Android `MediaStore` / `PdfDocument` (PNG / PDF)
 - **Build System:** Gradle Kotlin DSL
 
 ---

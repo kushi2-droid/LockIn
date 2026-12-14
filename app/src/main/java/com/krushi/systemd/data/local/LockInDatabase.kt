@@ -14,6 +14,7 @@ import com.krushi.systemd.data.local.entity.AppRuleEntity
 import com.krushi.systemd.data.local.entity.AppSettingsEntity
 import com.krushi.systemd.data.local.entity.DailyUsageEntity
 import com.krushi.systemd.data.local.entity.FocusSessionLogEntity
+import com.krushi.systemd.data.local.entity.ParentAlertLogEntity
 import com.krushi.systemd.data.local.entity.ProofRecordEntity
 import com.krushi.systemd.data.local.entity.TaskEntity
 import com.krushi.systemd.data.local.entity.TimerStateEntity
@@ -26,9 +27,10 @@ import com.krushi.systemd.data.local.entity.TimerStateEntity
         TimerStateEntity::class,
         DailyUsageEntity::class,
         ProofRecordEntity::class,
-        FocusSessionLogEntity::class
+        FocusSessionLogEntity::class,
+        ParentAlertLogEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(LockInTypeConverters::class)
@@ -110,6 +112,12 @@ abstract class LockInDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `parent_alert_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` TEXT NOT NULL, `smsKind` TEXT NOT NULL, `sentAtEpochMs` INTEGER NOT NULL)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: LockInDatabase? = null
 
@@ -120,7 +128,14 @@ abstract class LockInDatabase : RoomDatabase() {
                     LockInDatabase::class.java,
                     "lockin.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
+                    )
                     .build()
                     .also { INSTANCE = it }
             }
