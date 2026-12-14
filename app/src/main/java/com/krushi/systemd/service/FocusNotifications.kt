@@ -9,6 +9,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.krushi.systemd.MainActivity
+import com.krushi.systemd.R
 import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.permissions.PermissionChecker
 import com.krushi.systemd.timer.FocusSessionMath
@@ -74,7 +75,7 @@ object FocusNotifications {
         }
 
         return NotificationCompat.Builder(context, CHANNEL_ONGOING)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_notification_hourglass)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -106,7 +107,7 @@ object FocusNotifications {
             "Demo focus session finished. Blocked apps unlocked."
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_notification_hourglass)
             .setContentTitle("LockIn · Focus session complete")
             .setContentText(body)
             .setWhen(postedEpochMs)
@@ -131,7 +132,7 @@ object FocusNotifications {
         ensureChannels(context)
         val remainingFormatted = FocusSessionMath.formatMmSs(pauseRemainingMs)
         val notification = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_notification_hourglass)
             .setContentTitle("LockIn · Pause limit warning")
             .setContentText("$remainingFormatted of pause time left before blocked apps stay locked.")
             .setWhen(postedEpochMs)
@@ -155,7 +156,7 @@ object FocusNotifications {
         if (!PermissionChecker.hasNotificationPermission(context)) return
         ensureChannels(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_notification_hourglass)
             .setContentTitle("LockIn · Pause limit ended")
             .setContentText("Pause limit ($pauseLimitMinutes min) ran out. Session logged incomplete; apps stay locked.")
             .setWhen(postedEpochMs)
