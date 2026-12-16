@@ -33,3 +33,6 @@ Desktop.ini
 *.log
 lockin_log_*.txt
 hs_err_pid*
+
+# Agent workflows
+.agents/
