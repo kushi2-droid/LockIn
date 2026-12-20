@@ -30,7 +30,7 @@ If you just want to try LockIn on your phone without building from source:
 
 | Feature | Status | What It Does |
 |---|---|---|
-| **Setup & OEM Checklist** | Done | Guides required permissions (Usage Access, Display Over Other Apps), optional permissions (Notifications, Battery exemption), and OEM background tips (e.g., vivo auto-start/battery settings). |
+| **Setup & User Manual** | Done | Guides required permissions (Usage Access, Display Over Other Apps), optional permissions (Notifications, Battery exemption), and includes a built-in User Manual accessible anytime. |
 | **To-Do List & App Rules** | Done | Local Room-backed Today/Session task lists paired with per-app Blacklist or Whitelist blocking modes. |
 | **Focus Sessions & Breaks** | Done | `25 / 45 / 60 / 90` min presets, **Normal** mode (`10 / 15 / 20` min total pause budget with a 2m warning) vs **Strict** mode, up to 20% break time, one optional allowed study app, and reboot recovery. |
 | **Floating Timer Pill** | Done | Movable time-of-day overlay pill anchored below the status bar (`Focus`, `Break`, `Paused`, `Warning`, and `Verified` states) while LockIn runs in the background. |
@@ -123,8 +123,30 @@ Release builds strip Demo mode and debug logging and enable R8 optimization:
 ## Limits
 
 - **Deliberate friction, not a security lock:** LockIn is designed to interrupt automatic app-opening habits. A student can still force-stop or uninstall the app from Android settings, or use the built-in 10-second hold Emergency Exit.
-- **OEM background restrictions:** Devices with aggressive background task killers (such as vivo phones) enforce separate auto-start and battery controls outside Android's standard battery exemption prompt; enable those in device settings so timers stay alive with the screen off.
+- **Background restrictions:** Some phones enforce extra auto-start or background battery controls outside Android's standard battery exemption prompt; allow unrestricted background use in App Info so timers stay alive with the screen off.
 - **Parent SMS dependency:** Opt-in parent alerts require cellular signal and an active SMS-capable SIM card.
+
+---
+
+## User Manual
+
+1. **Permissions & Setup:** Grant **Usage Access** and **Display Over Other Apps** to continue. **Notifications** and **Battery Exemption** are optional and can be enabled anytime via **Rules -> Permissions & Manual**.
+2. **Choose Blocked Apps (`RULES`):**
+   - **Blacklist mode:** All apps start allowed; switch distracting apps **ON** to block them.
+   - **Whitelist mode:** Launcher apps (including newly installed apps) start **ON** (blocked); switch off only the apps you want allowed.
+   - **Always allowed:** Android Settings, your default SMS app, phone unlock, payment screens, and camera/file pickers during active proof capture.
+3. **Set Daily Limits & Overtime (`RULES`):**
+   - Set a shared daily usage limit for blocked apps. Loosening a rule after today's limit is reached takes effect tomorrow.
+   - Going over your daily limit shows an **8-minute** warning screen (5s) followed by a red warning pill, and locks the app without *Unlock anyway* past **10 minutes** of overtime.
+   - Turn on **Parent Alerts** only if you review and accept both alert messages; LockIn sends at most one overtime SMS and one pause SMS per 24 hours.
+4. **Run a Focus Session (`FOCUS`):**
+   - Pick `25`, `45`, `60`, or `90` minutes, optional breaks (up to 20% of session time), and up to one allowed study app.
+   - **Normal mode:** Pause and resume within a `10`, `15`, or `20` minute total pause budget (2-minute warning; blocked apps stay locked while paused; running out logs the session incomplete).
+   - **Strict mode:** Keeps blocked apps locked until the timer finishes or you verify study proof to finish early. Both modes keep the **10-second hold Emergency Exit**.
+   - While LockIn is in the background, a movable **Floating Timer Pill** below the status bar shows live status.
+5. **Tasks, Proof & Waking Years (`TASKS` / `REALITY`):**
+   - Add Today or Session tasks under **Tasks**, and submit a live camera photo or session-modified PDF as offline proof (`>= 15` words + task keyword, duplicate-checked via SHA-256 and `dHash`).
+   - Open **Reality** to view your 7-day rolling **Waking Years** estimate (`(daily hours / 16) x 50`), per-app averages, and export receipt-style PNG or PDF reports.
 
 ---
 

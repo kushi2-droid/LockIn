@@ -255,7 +255,7 @@ fun RulesScreen(
                 val grantedCount =
                     permissionState.requiredGrantedCount + permissionState.optionalGrantedCount
                 MatteSecondaryButton(
-                    text = "PERMISSIONS ($grantedCount/4)",
+                    text = "PERMISSIONS & MANUAL ($grantedCount/4)",
                     onClick = onOpenPermissions,
                     modifier = Modifier.fillMaxWidth()
                 )

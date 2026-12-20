@@ -90,10 +90,6 @@ object PermissionChecker {
             Manifest.permission.SEND_SMS
         ) == PackageManager.PERMISSION_GRANTED
 
-    fun isVivoDevice(): Boolean =
-        Build.MANUFACTURER.equals("vivo", ignoreCase = true) ||
-            Build.BRAND.equals("vivo", ignoreCase = true)
-
     fun openUsageAccessSettings(context: Context): Boolean {
         val packageUri = Uri.fromParts("package", context.packageName, null)
         val targeted = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
