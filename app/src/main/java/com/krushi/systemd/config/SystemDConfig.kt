@@ -49,6 +49,7 @@ object SystemDConfig {
 
     const val PROOF_VERIFIED_BANNER_MS = 1_500L
     const val MONITOR_POLL_INTERVAL_MS = 75L
+    const val SYSTEM_USAGE_RECONCILE_INTERVAL_MS = 15_000L
     const val USAGE_SAVE_INTERVAL_MS = 2_000L
     const val OVERTIME_SAVE_INTERVAL_MS = 3_000L
 

@@ -164,4 +164,76 @@ class ForegroundEventTrackerTest {
         )
         assertTrue(dupPoll.newlyResumedEntries.isEmpty())
     }
+
+    @Test
+    fun samePackageActivitySwitchPauseDoesNotDropActiveForeground() {
+        val tracker = ForegroundEventTracker()
+
+        // Launcher in foreground
+        tracker.processEvents(
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.android.launcher",
+                    className = "com.android.launcher.Launcher",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 1_000L
+                )
+            ),
+            nowMs = 1_050L,
+            attributeElapsed = true
+        )
+
+        // YouTube ShellHomeActivity opens for ~2 seconds
+        val openYoutube = tracker.processEvents(
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.android.launcher",
+                    className = "com.android.launcher.Launcher",
+                    type = ForegroundEventType.ACTIVITY_PAUSED,
+                    timestampMs = 1_100L
+                ),
+                ForegroundEventRecord(
+                    packageName = "com.google.android.youtube",
+                    className = "com.google.android.youtube.HomeActivity",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 1_110L
+                )
+            ),
+            nowMs = 3_110L,
+            attributeElapsed = true
+        )
+        assertEquals("com.google.android.youtube", openYoutube.currentPackage)
+        assertEquals(2_000L, openYoutube.attributionDeltasMs["com.google.android.youtube"])
+
+        // User opens a video: WatchActivity resumes and old HomeActivity pauses right after
+        val switchActivity = tracker.processEvents(
+            events = listOf(
+                ForegroundEventRecord(
+                    packageName = "com.google.android.youtube",
+                    className = "com.google.android.youtube.WatchActivity",
+                    type = ForegroundEventType.ACTIVITY_RESUMED,
+                    timestampMs = 3_150L
+                ),
+                ForegroundEventRecord(
+                    packageName = "com.google.android.youtube",
+                    className = "com.google.android.youtube.HomeActivity",
+                    type = ForegroundEventType.ACTIVITY_PAUSED,
+                    timestampMs = 3_160L
+                )
+            ),
+            nowMs = 6_110L,
+            attributeElapsed = true
+        )
+        assertEquals("com.google.android.youtube", switchActivity.currentPackage)
+        assertEquals(3_000L, switchActivity.attributionDeltasMs["com.google.android.youtube"])
+
+        // Watching continues cleanly across subsequent polls
+        val continued = tracker.processEvents(
+            events = emptyList(),
+            nowMs = 11_110L,
+            attributeElapsed = true
+        )
+        assertEquals("com.google.android.youtube", continued.currentPackage)
+        assertEquals(5_000L, continued.attributionDeltasMs["com.google.android.youtube"])
+    }
 }

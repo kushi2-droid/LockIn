@@ -40,12 +40,14 @@ class ForegroundEventTracker {
         private set
 
     private val seenRecentEvents = LinkedHashSet<ForegroundEventRecord>()
+    private val activeClasses = LinkedHashSet<String>()
 
     fun reset() {
         currentForegroundPackage = null
         currentForegroundClass = null
         lastTickEpochMs = 0L
         seenRecentEvents.clear()
+        activeClasses.clear()
     }
 
     /**
@@ -129,14 +131,27 @@ class ForegroundEventTracker {
     private fun applyTransition(event: ForegroundEventRecord) {
         when (event.type) {
             ForegroundEventType.ACTIVITY_RESUMED -> {
-                currentForegroundPackage = event.packageName
+                if (currentForegroundPackage != event.packageName) {
+                    activeClasses.clear()
+                    currentForegroundPackage = event.packageName
+                }
+                activeClasses.add(event.className ?: "")
                 currentForegroundClass = event.className
             }
 
             ForegroundEventType.ACTIVITY_PAUSED -> {
                 if (currentForegroundPackage == event.packageName) {
-                    currentForegroundPackage = null
-                    currentForegroundClass = null
+                    if (event.className == null) {
+                        activeClasses.clear()
+                        currentForegroundPackage = null
+                        currentForegroundClass = null
+                    } else {
+                        activeClasses.remove(event.className)
+                        if (activeClasses.isEmpty()) {
+                            currentForegroundPackage = null
+                            currentForegroundClass = null
+                        }
+                    }
                 }
             }
         }

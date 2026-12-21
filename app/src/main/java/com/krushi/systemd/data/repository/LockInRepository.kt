@@ -715,6 +715,53 @@ class LockInRepository(
         }
     }
 
+    /**
+     * Reconciles today's blocked-app usage with Android's system UsageEvents since midnight
+     * so prior daytime usage (before opening LockIn or enabling a limit) counts toward daily limits.
+     */
+    suspend fun reconcileDailyUsageWithSystemStats(
+        computeSystemTodayBlockedMs: (
+            ruleMode: RuleMode,
+            rulesByPackage: Map<String, AppRuleEntity>
+        ) -> Long?
+    ) = withContext(Dispatchers.IO) {
+        val today = todayDate()
+        rulesMutex.withLock {
+            promotePendingRulesLocked(today)
+        }
+        val settings = ruleDao.getSettings() ?: AppSettingsEntity()
+        val effectiveDemo = SystemDConfig.effectiveDemoMode(settings.demoMode)
+        if (effectiveDemo) return@withContext
+        val limitMs = SystemDConfig.dailyLimitThresholdMs(settings.dailyLimitMinutes, demoMode = false)
+        if (limitMs <= 0L) return@withContext
+
+        val rulesByPkg = ruleDao.getAllRules().associateBy { it.packageName }
+        val systemMs = computeSystemTodayBlockedMs(settings.ruleMode, rulesByPkg) ?: return@withContext
+        if (systemMs <= 0L) return@withContext
+
+        timerMutex.withLock {
+            val nowEpoch = deviceClock.nowEpochMs()
+            val nowElapsed = deviceClock.nowElapsedMs()
+            val bootCount = deviceClock.bootCount()
+            val timer = stateDao.getTimerState() ?: TimerStateEntity()
+            val emergencyStatus = EmergencyExitMath.evaluate(
+                state = timer,
+                nowEpochMs = nowEpoch,
+                nowElapsedMs = nowElapsed,
+                currentBootCount = bootCount
+            )
+            if (emergencyStatus.isUnlocked) return@withLock
+
+            val usage = stateDao.getDailyUsage(today) ?: DailyUsageEntity(date = today)
+            if (usage.unlockedAnyway || usage.usedBlockedMs >= limitMs) return@withLock
+
+            val nextUsedMs = maxOf(usage.usedBlockedMs, systemMs).coerceAtMost(limitMs)
+            if (nextUsedMs > usage.usedBlockedMs) {
+                stateDao.upsertDailyUsage(usage.copy(usedBlockedMs = nextUsedMs))
+            }
+        }
+    }
+
     suspend fun flushPendingOvertime() = withContext(Dispatchers.IO) {
         timerMutex.withLock {
             if (pendingDemoOvertimeMs > 0L) {

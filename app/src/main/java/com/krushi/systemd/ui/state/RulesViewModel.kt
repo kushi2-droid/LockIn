@@ -216,6 +216,7 @@ class RulesViewModel(
             if (repository.promotePendingRulesIfNeeded()) {
                 deferralNoticeFlow.value = null
             }
+            FocusTimerCoordinator.syncDailyUsageFromSystemStats(appContext)
         }
     }
 
@@ -281,6 +282,11 @@ class RulesViewModel(
                 alwaysAllowedPackages = alwaysAllowed
             )
             handleOutcome(outcome)
+            FocusTimerCoordinator.syncAndRecover(
+                context = appContext,
+                sourceTag = "RulesModeUpdated",
+                allowServiceStart = true
+            )
         }
     }
 
@@ -312,6 +318,11 @@ class RulesViewModel(
                 alwaysAllowedPackages = alwaysAllowed
             )
             handleOutcome(outcome)
+            FocusTimerCoordinator.syncAndRecover(
+                context = appContext,
+                sourceTag = "RulesAppUpdated",
+                allowServiceStart = true
+            )
         }
     }
 

@@ -67,11 +67,16 @@ class FocusTimerService : LifecycleService() {
     private var cachedLaunchers: Set<String> = emptySet()
     private var hasLoggedServiceStart: Boolean = false
     private var hasLoggedServiceStop: Boolean = false
+    private var lastSystemUsageSyncElapsedMs: Long = 0L
+    private var lastSystemUsageSyncDate: String? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF && ::foregroundMonitor.isInitialized) {
-                foregroundMonitor.resetTracking()
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                lastSystemUsageSyncElapsedMs = 0L
+                if (::foregroundMonitor.isInitialized) {
+                    foregroundMonitor.resetTracking()
+                }
             }
             wakeSignal.trySend(Unit)
         }
@@ -319,6 +324,7 @@ class FocusTimerService : LifecycleService() {
 
                 val isInteractive = powerManager?.isInteractive != false
                 if (!isInteractive) {
+                    lastSystemUsageSyncElapsedMs = 0L
                     foregroundMonitor.resetTracking()
                     app.repository.flushPendingOvertime()
                     pinnedLockOverlay = null
@@ -367,6 +373,20 @@ class FocusTimerService : LifecycleService() {
 
                 val nowMs = app.deviceClock.nowEpochMs()
                 val nowElapsed = app.deviceClock.nowElapsedMs()
+                val today = app.repository.todayDate()
+                if (
+                    dailyLimitActive &&
+                    !effectiveDemo &&
+                    (
+                        lastSystemUsageSyncElapsedMs == 0L ||
+                            lastSystemUsageSyncDate != today ||
+                            (nowElapsed - lastSystemUsageSyncElapsedMs) >= SystemDConfig.SYSTEM_USAGE_RECONCILE_INTERVAL_MS
+                        )
+                ) {
+                    FocusTimerCoordinator.syncDailyUsageFromSystemStats(this@FocusTimerService)
+                    lastSystemUsageSyncElapsedMs = nowElapsed
+                    lastSystemUsageSyncDate = today
+                }
                 val isHardBlockingShowing = lockOverlayController.isBlockingLockShowing
                 val pollResult = foregroundMonitor.poll(
                     nowEpochMs = nowMs,

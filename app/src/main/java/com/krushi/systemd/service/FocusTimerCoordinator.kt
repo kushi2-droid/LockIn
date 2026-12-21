@@ -5,6 +5,7 @@ import android.util.Log
 import com.krushi.systemd.LockInApplication
 import com.krushi.systemd.config.SystemDConfig
 import com.krushi.systemd.logging.DebugMonitorLogger
+import com.krushi.systemd.monitor.TodayBlockedUsageReader
 import com.krushi.systemd.sms.ParentSmsSender
 import com.krushi.systemd.sms.SmsDispatchResult
 import com.krushi.systemd.timer.FocusEvaluation
@@ -28,6 +29,9 @@ object FocusTimerCoordinator {
         app.repository.promotePendingRulesIfNeeded()
         val eval = app.repository.syncTimerState()
         val settings = app.repository.getSettings()
+        if (settings.dailyLimitMinutes > 0 && !SystemDConfig.effectiveDemoMode(settings.demoMode)) {
+            syncDailyUsageFromSystemStats(app)
+        }
         when (eval) {
             FocusEvaluation.Idle -> {
                 FocusAlarmScheduler.cancelTransitionWakeup(app)
@@ -84,6 +88,20 @@ object FocusTimerCoordinator {
             }
         }
         return eval
+    }
+
+    suspend fun syncDailyUsageFromSystemStats(context: Context) {
+        val app = context.applicationContext as LockInApplication
+        val nowEpochMs = app.deviceClock.nowEpochMs()
+        app.repository.reconcileDailyUsageWithSystemStats { ruleMode, rulesByPackage ->
+            TodayBlockedUsageReader.readTodayBlockedUsageMs(
+                context = app,
+                appsProvider = app.installedAppsProvider,
+                ruleMode = ruleMode,
+                rulesByPackage = rulesByPackage,
+                nowEpochMs = nowEpochMs
+            )
+        }
     }
 
     fun handlePauseWarning(
